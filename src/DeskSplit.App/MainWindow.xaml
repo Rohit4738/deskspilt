@@ -1,0 +1,678 @@
+<Window x:Class="DeskSplit.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DeskSplit — Safe Windows Audio &amp; Workspace Splitter"
+        Width="1120"
+        Height="760"
+        MinWidth="960"
+        MinHeight="660"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- TOP HEADER: Profile Selector & Primary Session Controls -->
+        <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Vertical" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="DeskSplit"
+                                   FontSize="22"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource PrimaryTextBrush}" />
+                        <Border Background="#E0E7FF"
+                                CornerRadius="4"
+                                Padding="8,2"
+                                Margin="10,0,0,0"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="Standard User Mode (Safe)"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#1E40AF" />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Text="Temporarily mute distracting apps and minimize clutter during focus or screen-sharing — then restore everything safely."
+                               Foreground="{StaticResource SecondaryTextBrush}"
+                               FontSize="12.5"
+                               Margin="0,4,16,0"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="Active Profile"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource MutedTextBrush}"
+                                   Margin="0,0,0,3" />
+                        <StackPanel Orientation="Horizontal">
+                            <ComboBox Width="190"
+                                      Height="32"
+                                      VerticalContentAlignment="Center"
+                                      ItemsSource="{Binding Profiles}"
+                                      SelectedItem="{Binding SelectedProfile}"
+                                      DisplayMemberPath="Name"
+                                      IsEnabled="{Binding CanEditProfileRules}"
+                                      ToolTip="Select a saved workspace profile. Editing rules is locked while a session is running." />
+                            <Button Content="Save"
+                                    Command="{Binding SaveProfileCommand}"
+                                    Margin="6,0,0,0"
+                                    Padding="10,6"
+                                    ToolTip="Save current audio and window rules to this profile" />
+                            <Button Content="Refresh"
+                                    Command="{Binding RefreshCommand}"
+                                    Margin="6,0,0,0"
+                                    Padding="10,6"
+                                    ToolTip="Refresh live playback devices, audio apps, and open windows" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <Button Content="Start Session"
+                                Style="{StaticResource SuccessButtonStyle}"
+                                Command="{Binding StartSessionCommand}"
+                                Margin="0,0,8,0"
+                                Padding="16,8"
+                                ToolTip="Record current app audio and window states, then apply this profile's rules" />
+                        <Button Content="End Session &amp; Restore"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding EndSessionCommand}"
+                                Margin="0,0,8,0"
+                                Padding="16,8"
+                                ToolTip="End the current session and safely restore your previous app states" />
+                        <Button Content="Restore Previous Configuration"
+                                Style="{StaticResource RestoreButtonStyle}"
+                                Command="{Binding RestorePreviousConfigCommand}"
+                                Padding="14,8"
+                                ToolTip="Undo tracked DeskSplit changes from an active or interrupted session" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- STATUS / RECOVERY BANNER -->
+        <Border Grid.Row="1" CornerRadius="8" BorderThickness="1" Padding="14,10" Margin="0,0,0,12">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="#EFF6FF" />
+                    <Setter Property="BorderBrush" Value="#BFDBFE" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding StatusBannerKind}" Value="Active">
+                            <Setter Property="Background" Value="#ECFDF5" />
+                            <Setter Property="BorderBrush" Value="#86EFAC" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding StatusBannerKind}" Value="Success">
+                            <Setter Property="Background" Value="#F0FDF4" />
+                            <Setter Property="BorderBrush" Value="#BBF7D0" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding StatusBannerKind}" Value="Warning">
+                            <Setter Property="Background" Value="#FFFBEB" />
+                            <Setter Property="BorderBrush" Value="#FCD34D" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding StatusBannerKind}" Value="Error">
+                            <Setter Property="Background" Value="#FEF2F2" />
+                            <Setter Property="BorderBrush" Value="#FECACA" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="SESSION ACTIVE"
+                               Visibility="{Binding HasActiveSession, Converter={StaticResource BoolToVis}}"
+                               FontWeight="Bold"
+                               FontSize="11"
+                               Foreground="#166534"
+                               Margin="0,0,10,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="RECOVERY NEEDED"
+                               Visibility="{Binding HasPendingRecovery, Converter={StaticResource BoolToVis}}"
+                               FontWeight="Bold"
+                               FontSize="11"
+                               Foreground="#B45309"
+                               Margin="0,0,10,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding StatusBannerText}"
+                               TextWrapping="Wrap"
+                               FontWeight="Medium"
+                               Foreground="{StaticResource PrimaryTextBrush}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
+                <Button Grid.Column="1"
+                        Content="Restore Now"
+                        Style="{StaticResource RestoreButtonStyle}"
+                        Command="{Binding RestorePreviousConfigCommand}"
+                        Visibility="{Binding HasPendingRecovery, Converter={StaticResource BoolToVis}}"
+                        Margin="12,0,0,0"
+                        Padding="12,5" />
+            </Grid>
+        </Border>
+
+        <!-- MAIN 4-TAB WORKSPACE -->
+        <TabControl Grid.Row="2" Background="Transparent" BorderThickness="0">
+            <TabControl.Resources>
+                <Style TargetType="TabItem">
+                    <Setter Property="Padding" Value="16,9" />
+                    <Setter Property="FontSize" Value="13.5" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </Style>
+            </TabControl.Resources>
+
+            <!-- TAB 1: AUDIO ISOLATION -->
+            <TabItem Header="1. Audio Isolation">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                    <StackPanel>
+                        <!-- Plain-English explanation + Windows App Volume button -->
+                        <Border Style="{StaticResource InfoCalloutStyle}" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                    <TextBlock Text="Safe Per-App Audio Control (WASAPI)"
+                                               FontWeight="Bold"
+                                               FontSize="14"
+                                               Foreground="#1E3A8A" />
+                                    <TextBlock TextWrapping="Wrap"
+                                               Margin="0,4,0,0"
+                                               Foreground="#1E40AF"
+                                               Text="Choose which running apps should stay audible, be muted, or use a lower volume during your session. Need to send an app (like Spotify or Discord) to a different speaker or headset? Use Windows' official App Volume &amp; Device Preferences instead of risky third-party audio drivers or undocumented hacks." />
+                                </StackPanel>
+
+                                <Button Grid.Column="1"
+                                        Content="Open Windows App Volume &amp; Device Routing"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Command="{Binding OpenWindowsAppVolumeCommand}"
+                                        VerticalAlignment="Center"
+                                        ToolTip="Safely opens Windows Settings -> System -> Sound -> Volume mixer (ms-settings:apps-volume)" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Playback Devices -->
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Active Playback Devices (Read-Only)"
+                                           FontSize="15"
+                                           FontWeight="Bold" />
+                                <TextBlock Text="DeskSplit inspects your speakers and headphones without ever changing your Windows default device."
+                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           FontSize="12"
+                                           Margin="0,2,0,10" />
+
+                                <ItemsControl ItemsSource="{Binding PlaybackDevices}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{StaticResource SubtleSurfaceBrush}"
+                                                    BorderBrush="{StaticResource CardBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="12,8"
+                                                    Margin="0,0,10,8">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding FriendlyName}"
+                                                               FontWeight="SemiBold"
+                                                               VerticalAlignment="Center" />
+                                                    <Border Background="#DCFCE7"
+                                                            CornerRadius="4"
+                                                            Padding="6,2"
+                                                            Margin="8,0,0,0"
+                                                            Visibility="{Binding IsDefaultPlaybackDevice, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="Default Device"
+                                                                   FontSize="11"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#166534" />
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Per-App Audio Sessions -->
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Per-App Audio Rules"
+                                                   FontSize="15"
+                                                   FontWeight="Bold" />
+                                        <TextBlock Text="Assign a rule to each app playing audio. Changes are saved to your profile and automatically rolled back when your session ends."
+                                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                                   FontSize="12"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1"
+                                               Text="(End active session to edit rules)"
+                                               Foreground="#B45309"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center"
+                                               Visibility="{Binding HasActiveSession, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
+
+                                <DataGrid ItemsSource="{Binding AppAudioSessions}"
+                                          AutoGenerateColumns="False"
+                                          CanUserAddRows="False"
+                                          CanUserDeleteRows="False"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#E2E8F0"
+                                          Background="White"
+                                          BorderBrush="{StaticResource CardBorderBrush}"
+                                          BorderThickness="1"
+                                          RowHeight="44"
+                                          MinHeight="180">
+                                    <DataGrid.Columns>
+                                        <DataGridTemplateColumn Header="Application" Width="2*" IsReadOnly="True">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center" Margin="8,0">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
+                                                            <Border Background="#FEF3C7"
+                                                                    CornerRadius="3"
+                                                                    Padding="5,1"
+                                                                    Margin="6,0,0,0"
+                                                                    Visibility="{Binding IsSystemSoundSession, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="System Sounds" FontSize="10.5" Foreground="#92400E" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding ProcessName}"
+                                                                   FontSize="11"
+                                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTextColumn Header="Output Device"
+                                                            Binding="{Binding DeviceFriendlyName}"
+                                                            Width="1.6*"
+                                                            IsReadOnly="True" />
+
+                                        <DataGridTextColumn Header="Now"
+                                                            Binding="{Binding CurrentStateText}"
+                                                            Width="75"
+                                                            IsReadOnly="True" />
+
+                                        <DataGridTemplateColumn Header="Rule During Session" Width="1.5*">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <ComboBox Margin="6,5"
+                                                              ItemsSource="{Binding DataContext.AvailableAudioActions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              SelectedValue="{Binding SelectedAction, UpdateSourceTrigger=PropertyChanged}"
+                                                              SelectedValuePath="Action"
+                                                              DisplayMemberPath="Label"
+                                                              IsEnabled="{Binding DataContext.CanEditProfileRules, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTemplateColumn Header="Target Volume" Width="1.5*">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="8,0" VerticalAlignment="Center">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="42" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Slider Grid.Column="0"
+                                                                Minimum="0"
+                                                                Maximum="100"
+                                                                TickFrequency="5"
+                                                                IsSnapToTickEnabled="True"
+                                                                Value="{Binding TargetVolumePercent, UpdateSourceTrigger=PropertyChanged}"
+                                                                IsEnabled="{Binding IsVolumeSliderEnabled}"
+                                                                VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="1"
+                                                                   Text="{Binding TargetVolumeText}"
+                                                                   HorizontalAlignment="Right"
+                                                                   VerticalAlignment="Center"
+                                                                   Foreground="{StaticResource SecondaryTextBrush}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
+                                <TextBlock Text="Tip: If an app isn't listed here yet, play a sound in that app and click Refresh in the top bar."
+                                           Foreground="{StaticResource MutedTextBrush}"
+                                           FontSize="12"
+                                           Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- TAB 2: VIRTUAL DESKTOPS & WINDOWS -->
+            <TabItem Header="2. Virtual Desktops &amp; Windows">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                    <StackPanel>
+                        <Border Style="{StaticResource InfoCalloutStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="How Windows Virtual Desktops Work Safely (IVirtualDesktopManager)"
+                                           FontWeight="Bold"
+                                           FontSize="14"
+                                           Foreground="#1E3A8A" />
+                                <TextBlock TextWrapping="Wrap"
+                                           Margin="0,4,0,0"
+                                           Foreground="#1E40AF"
+                                           Text="For security and stability, Microsoft's documented IVirtualDesktopManager API only allows an app to move its own windows between Virtual Desktops — third-party windows cannot be moved without risky Explorer hooks. DeskSplit respects this boundary: press Win + Tab in Windows to drag apps between desktops, and use DeskSplit below to safely minimize distracting windows or restore needed ones during a session." />
+                            </StackPanel>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding DesktopGroups}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding DisplayLabel}"
+                                                               FontSize="15"
+                                                               FontWeight="Bold" />
+                                                    <Border Background="#DCFCE7"
+                                                            CornerRadius="4"
+                                                            Padding="7,2"
+                                                            Margin="10,0,0,0"
+                                                            Visibility="{Binding IsCurrentDesktop, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="{Binding DesktopBadgeText}"
+                                                                   FontSize="11"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#166534" />
+                                                    </Border>
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding WindowCountText}"
+                                                           Foreground="{StaticResource MutedTextBrush}"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+
+                                            <DataGrid ItemsSource="{Binding Windows}"
+                                                      AutoGenerateColumns="False"
+                                                      CanUserAddRows="False"
+                                                      CanUserDeleteRows="False"
+                                                      HeadersVisibility="Column"
+                                                      GridLinesVisibility="Horizontal"
+                                                      HorizontalGridLinesBrush="#E2E8F0"
+                                                      Background="White"
+                                                      BorderBrush="{StaticResource CardBorderBrush}"
+                                                      BorderThickness="1"
+                                                      RowHeight="40">
+                                                <DataGrid.Columns>
+                                                    <DataGridTextColumn Header="App Process"
+                                                                        Binding="{Binding ProcessName}"
+                                                                        Width="1.2*"
+                                                                        IsReadOnly="True" />
+                                                    <DataGridTextColumn Header="Window Title"
+                                                                        Binding="{Binding Title}"
+                                                                        Width="2.4*"
+                                                                        IsReadOnly="True" />
+                                                    <DataGridTextColumn Header="Current State"
+                                                                        Binding="{Binding StateText}"
+                                                                        Width="105"
+                                                                        IsReadOnly="True" />
+                                                    <DataGridTemplateColumn Header="Rule During Session" Width="1.6*">
+                                                        <DataGridTemplateColumn.CellTemplate>
+                                                            <DataTemplate>
+                                                                <ComboBox Margin="6,4"
+                                                                          ItemsSource="{Binding DataContext.AvailableWindowActions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                          SelectedValue="{Binding SelectedAction, UpdateSourceTrigger=PropertyChanged}"
+                                                                          SelectedValuePath="Action"
+                                                                          DisplayMemberPath="Label"
+                                                                          IsEnabled="{Binding DataContext.CanEditProfileRules, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                            </DataTemplate>
+                                                        </DataGridTemplateColumn.CellTemplate>
+                                                    </DataGridTemplateColumn>
+                                                </DataGrid.Columns>
+                                            </DataGrid>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- TAB 3: PROFILES & RECOVERY -->
+            <TabItem Header="3. Profiles &amp; Recovery">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                    <StackPanel>
+                        <!-- Profile Management Card -->
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Manage Workspace Profiles" FontSize="15" FontWeight="Bold" />
+                                <TextBlock Text="Profiles store your audio and window preferences in %LocalAppData%\DeskSplit. Create different profiles for Focus Work, Meetings, or Screen Sharing."
+                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           FontSize="12"
+                                           Margin="0,2,0,12" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                        <TextBox Width="250"
+                                                 Height="32"
+                                                 VerticalContentAlignment="Center"
+                                                 Padding="8,0"
+                                                 Text="{Binding NewProfileName, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Enter a name for a new profile (e.g., Deep Work, Gaming, Presentation)" />
+                                        <Button Content="Create Profile"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                Command="{Binding CreateProfileCommand}"
+                                                Margin="8,0,0,0" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                        <Button Content="Save Selected Profile"
+                                                Command="{Binding SaveProfileCommand}"
+                                                Margin="0,0,8,0" />
+                                        <Button Content="Delete Selected Profile"
+                                                Style="{StaticResource DangerButtonStyle}"
+                                                Command="{Binding DeleteProfileCommand}" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Recovery Journal Card -->
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel>
+                                        <TextBlock Text="Rollback &amp; Recovery Journal" FontSize="15" FontWeight="Bold" />
+                                        <TextBlock Text="{Binding JournalSummaryText}"
+                                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                                   FontSize="12.5"
+                                                   Margin="0,3,0,0" />
+                                    </StackPanel>
+
+                                    <Button Grid.Column="1"
+                                            Content="Restore Previous Configuration"
+                                            Style="{StaticResource RestoreButtonStyle}"
+                                            Command="{Binding RestorePreviousConfigCommand}"
+                                            VerticalAlignment="Center" />
+                                </Grid>
+
+                                <DataGrid ItemsSource="{Binding JournalChanges}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#E2E8F0"
+                                          Background="White"
+                                          BorderBrush="{StaticResource CardBorderBrush}"
+                                          BorderThickness="1"
+                                          MaxHeight="220"
+                                          MinHeight="120">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Setting Type" Binding="{Binding Kind}" Width="140" />
+                                        <DataGridTextColumn Header="App Process" Binding="{Binding ProcessName}" Width="140" />
+                                        <DataGridTextColumn Header="Original Value" Binding="{Binding OriginalValue}" Width="110" />
+                                        <DataGridTextColumn Header="Applied Value" Binding="{Binding AppliedValue}" Width="110" />
+                                        <DataGridCheckBoxColumn Header="Restored" Binding="{Binding IsRestored}" Width="75" />
+                                        <DataGridTextColumn Header="Restore Note" Binding="{Binding RestoreNote}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Local Diagnostics & Reset Card -->
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel>
+                                        <TextBlock Text="Diagnostic Logs &amp; Local Storage" FontSize="15" FontWeight="Bold" />
+                                        <TextBlock Text="{Binding DataDirectoryPath, StringFormat=Stored locally at: {0}}"
+                                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                                   FontSize="12"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Open Data Folder"
+                                                Command="{Binding OpenDataFolderCommand}"
+                                                Margin="0,0,8,0" />
+                                        <Button Content="Reset App Data"
+                                                Style="{StaticResource DangerButtonStyle}"
+                                                Command="{Binding ResetAppDataCommand}"
+                                                ToolTip="Clears DeskSplit profiles, recovery journal, and logs (only when no session is active)" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <DataGrid ItemsSource="{Binding RecentLogs}"
+                                          AutoGenerateColumns="False"
+                                          IsReadOnly="True"
+                                          HeadersVisibility="Column"
+                                          GridLinesVisibility="Horizontal"
+                                          HorizontalGridLinesBrush="#E2E8F0"
+                                          Background="White"
+                                          BorderBrush="{StaticResource CardBorderBrush}"
+                                          BorderThickness="1"
+                                          MaxHeight="220"
+                                          MinHeight="130">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Time (UTC)" Binding="{Binding TimestampUtc, StringFormat=HH:mm:ss}" Width="85" />
+                                        <DataGridTextColumn Header="Level" Binding="{Binding Level}" Width="75" />
+                                        <DataGridTextColumn Header="Area" Binding="{Binding Category}" Width="105" />
+                                        <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="2*" />
+                                        <DataGridTextColumn Header="Exception" Binding="{Binding ExceptionSummary}" Width="*" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- TAB 4: SAFETY & HELP -->
+            <TabItem Header="4. Safety &amp; Help">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                    <StackPanel>
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="DeskSplit Windows Safety Guarantees"
+                                           FontSize="16"
+                                           FontWeight="Bold"
+                                           Margin="0,0,0,8" />
+                                <TextBlock TextWrapping="Wrap"
+                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           Margin="0,0,0,12"
+                                           Text="DeskSplit is designed to be safe and beginner-friendly. It never alters Windows system internals or leaves your PC in a broken state." />
+
+                                <StackPanel Margin="4,0">
+                                    <TextBlock Text="1. Standard User Permissions Only (No Admin Needed)" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="14,0,0,8"
+                                               Text="DeskSplit runs strictly as your normal Windows account (asInvoker). It never asks for Administrator privileges." />
+
+                                    <TextBlock Text="2. No Registry Edits, No Drivers, No System File Changes" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="14,0,0,8"
+                                               Text="DeskSplit never touches the Windows Registry, never installs virtual audio cables or kernel drivers, and never changes your default speakers or microphone." />
+
+                                    <TextBlock Text="3. No Process Killing or Explorer Injection" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="14,0,0,8"
+                                               Text="Apps are only muted, adjusted in volume, or minimized using documented Windows user-mode APIs. Nothing is ever force-closed or injected." />
+
+                                    <TextBlock Text="4. Smart Rollback Respects Your Manual Changes" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="14,0,0,8"
+                                               Text="Before changing any app's mute, volume, or window state, DeskSplit saves the original value in %LocalAppData%\DeskSplit. If you manually unmute or resize an app yourself while a session is running, DeskSplit notices and will NOT overwrite your manual edit when restoring." />
+
+                                    <TextBlock Text="5. Crash &amp; Power-Loss Recovery" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="14,0,0,0"
+                                               Text="If DeskSplit is closed before a session ends, reopening DeskSplit automatically detects the pending recovery journal and displays the Restore Previous Configuration button." />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Quick Start Guide for Beginners"
+                                           FontSize="16"
+                                           FontWeight="Bold"
+                                           Margin="0,0,0,8" />
+                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,3"
+                                           Text="• Step 1 (Optional): Press Win + Tab to organize your open windows onto separate Windows Virtual Desktops." />
+                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,3"
+                                           Text="• Step 2: Pick a profile at the top (or create one in Tab 3), then choose audio rules in Tab 1 and window minimize rules in Tab 2." />
+                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,3"
+                                           Text="• Step 3: Click Start Session. DeskSplit records your current settings and applies your workspace rules." />
+                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,3"
+                                           Text="• Step 4: When finished, click End Session &amp; Restore (or Restore Previous Configuration at any time) to cleanly revert everything." />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</Window>

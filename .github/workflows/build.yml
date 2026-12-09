@@ -1,0 +1,27 @@
+name: Build and Test DeskSplit
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 7.0
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 7.0.x
+
+      - name: Build solution (Release)
+        run: dotnet build DeskSplit.sln --configuration Release
+
+      - name: Run DeskSplit unit tests (Release)
+        run: dotnet run --project tests/DeskSplit.Tests --configuration Release --no-build

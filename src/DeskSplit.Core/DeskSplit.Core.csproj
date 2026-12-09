@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net7.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>11</LangVersion>
+    <AssemblyName>DeskSplit.Core</AssemblyName>
+    <RootNamespace>DeskSplit.Core</RootNamespace>
+    <Description>Safe user-mode Windows Virtual Desktop awareness, per-app audio isolation, and reversible session rollback engine.</Description>
+  </PropertyGroup>
+</Project>
