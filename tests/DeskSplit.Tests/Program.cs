@@ -21,7 +21,10 @@ internal static class Program
             ("Restore handles unavailable/disconnected apps and audio devices gracefully", Test_Restore_HandlesUnavailableAppsAndDevicesGracefully),
             ("JsonProfileStore saves, updates, deletes, and seeds defaults cleanly", Test_JsonProfileStore_Lifecycle),
             ("JsonRecoveryJournalStore saves, loads, and archives journals cleanly", Test_JsonRecoveryJournalStore_Lifecycle),
-            ("DeskSplitPaths.ResetAllDeskSplitData cleans isolated temp folder and protects system folders", Test_DeskSplitPaths_ResetAllData)
+            ("DeskSplitPaths.ResetAllDeskSplitData cleans isolated temp folder and protects system folders", Test_DeskSplitPaths_ResetAllData),
+            ("MoveToMonitor records original WindowPlacementSnapshot and restores exact bounds on EndSessionAndRestore", Test_MoveToMonitor_RecordsAndRestoresOriginalPlacement),
+            ("MoveToMonitor preserves user-moved/resized window on EndSessionAndRestore", Test_MoveToMonitor_PreservesUserMovedWindow),
+            ("MoveToMonitor failure rolls back prior audio rule cleanly on StartSession", Test_MoveToMonitor_FailureRollsBackPriorAudioChanges)
         };
 
         int passed = 0;
@@ -523,11 +526,14 @@ internal static class Program
 
             store.EnsureDefaultProfiles();
             IReadOnlyList<SessionProfile> defaults = store.LoadProfiles();
-            TestAssert.Equal(2, defaults.Count, "EnsureDefaultProfiles should seed 2 default profiles.");
+            TestAssert.Equal(3, defaults.Count, "EnsureDefaultProfiles should seed 3 default profiles.");
+            TestAssert.True(
+                defaults.Any(p => p.Name == "Steam Link / Game + VLC Split"),
+                "Default profiles should include Steam Link / Game + VLC Split.");
 
             // Calling EnsureDefaultProfiles again must not overwrite or duplicate existing profiles.
             store.EnsureDefaultProfiles();
-            TestAssert.Equal(2, store.LoadProfiles().Count, "EnsureDefaultProfiles must be idempotent.");
+            TestAssert.Equal(3, store.LoadProfiles().Count, "EnsureDefaultProfiles must be idempotent.");
 
             var custom = new SessionProfile
             {
@@ -539,19 +545,19 @@ internal static class Program
             store.SaveProfile(custom);
 
             IReadOnlyList<SessionProfile> afterSave = store.LoadProfiles();
-            TestAssert.Equal(3, afterSave.Count, "Custom profile should be saved alongside defaults.");
+            TestAssert.Equal(4, afterSave.Count, "Custom profile should be saved alongside defaults.");
 
             // Update custom profile by ID.
             custom.Name = "Streaming Updated";
             store.SaveProfile(custom);
             IReadOnlyList<SessionProfile> afterUpdate = store.LoadProfiles();
-            TestAssert.Equal(3, afterUpdate.Count, "Updating existing profile ID should not duplicate it.");
+            TestAssert.Equal(4, afterUpdate.Count, "Updating existing profile ID should not duplicate it.");
             TestAssert.True(
                 afterUpdate.Any(p => p.Id == "custom-stream" && p.Name == "Streaming Updated"),
                 "Updated profile name should persist.");
 
             store.DeleteProfile("custom-stream");
-            TestAssert.Equal(2, store.LoadProfiles().Count, "Deleted profile should be removed.");
+            TestAssert.Equal(3, store.LoadProfiles().Count, "Deleted profile should be removed.");
         }
         finally
         {
@@ -626,6 +632,199 @@ internal static class Program
         // Safety guard: must refuse to delete system / user root folders like %TEMP% itself.
         OperationResult unsafeReset = DeskSplitPaths.ResetAllDeskSplitData(Path.GetTempPath());
         TestAssert.False(unsafeReset.Success, "ResetAllDeskSplitData must refuse to delete Path.GetTempPath().");
+    }
+
+    private static void Test_MoveToMonitor_RecordsAndRestoresOriginalPlacement()
+    {
+        var audio = new FakeAudioControlService();
+        var desktop = new FakeVirtualDesktopService();
+        var originalPlacement = new WindowPlacementSnapshot(
+            Left: 120,
+            Top: 140,
+            Width: 1280,
+            Height: 720,
+            WasMaximized: false,
+            WasMinimized: false);
+
+        desktop.AddWindow(
+            new FakeWindowState
+            {
+                Handle = 7001,
+                ProcessId = 701,
+                ProcessName = "vlc",
+                Title = "VLC media player",
+                IsMinimized = false
+            },
+            originalPlacement);
+
+        var journalStore = new InMemoryRecoveryJournalStore();
+        var eventLog = new List<string>();
+        journalStore.OnSave = j =>
+        {
+            if (j.Changes.Count > 0)
+            {
+                TrackedChangeRecord latest = j.Changes[^1];
+                eventLog.Add($"save:{latest.Kind}:{latest.TargetKey}");
+            }
+        };
+        desktop.OnMutationAttempt = op => eventLog.Add($"apply:{op}");
+
+        var coordinator = new SessionCoordinator(audio, desktop, journalStore, new MemoryLogger());
+        var profile = new SessionProfile
+        {
+            Name = "Quick Split",
+            WindowRules = new List<AppWindowRule>
+            {
+                new("vlc", WindowRuleAction.MoveToMonitor, @"\\.\DISPLAY2")
+            }
+        };
+
+        OperationResult start = coordinator.StartSession(profile);
+
+        TestAssert.True(start.Success, $"StartSession should succeed: {start.Message}");
+        TestAssert.True(coordinator.HasActiveSession, "Session should be active.");
+        TestAssert.NotNull(coordinator.CurrentJournal, "CurrentJournal should be present.");
+
+        int saveIdx = eventLog.FindIndex(e => e.StartsWith("save:WindowPlacement:", StringComparison.Ordinal));
+        int moveIdx = eventLog.FindIndex(e => e.Equals(@"apply:move:7001->\\.\DISPLAY2", StringComparison.Ordinal));
+        TestAssert.True(saveIdx >= 0 && moveIdx > saveIdx, "WindowPlacement must be journaled before MoveWindowToDisplay is called.");
+
+        WindowPlacementSnapshot? movedPlacement = desktop.TryGetWindowPlacement(7001);
+        TestAssert.NotNull(movedPlacement, "Moved window placement should be inspectable.");
+        TestAssert.Equal(1920, movedPlacement!.Left, "Window should be moved to Display 2 work area Left (1920).");
+        TestAssert.Equal(0, movedPlacement.Top, "Window should be moved to Display 2 work area Top (0).");
+
+        RestoreReport report = coordinator.EndSessionAndRestore();
+
+        TestAssert.True(report.AllSucceeded, "Restore should succeed cleanly.");
+        TestAssert.Equal(1, report.RestoredCount, "Window placement change should be restored.");
+        TestAssert.Equal(0, report.SkippedUserModifiedCount, "No user edits occurred.");
+        TestAssert.Equal(0, report.FailedCount, "Zero failures expected.");
+
+        WindowPlacementSnapshot? restoredPlacement = desktop.TryGetWindowPlacement(7001);
+        TestAssert.Equal(originalPlacement, restoredPlacement, "Original WindowPlacementSnapshot must be restored exactly.");
+        TestAssert.False(coordinator.HasActiveSession, "Session should no longer be active.");
+        TestAssert.Equal(1, journalStore.ArchivedJournals.Count, "Journal should be archived after restore.");
+    }
+
+    private static void Test_MoveToMonitor_PreservesUserMovedWindow()
+    {
+        var audio = new FakeAudioControlService();
+        var desktop = new FakeVirtualDesktopService();
+        var originalPlacement = new WindowPlacementSnapshot(
+            Left: 100,
+            Top: 100,
+            Width: 1280,
+            Height: 720,
+            WasMaximized: false,
+            WasMinimized: false);
+
+        desktop.AddWindow(
+            new FakeWindowState
+            {
+                Handle = 7002,
+                ProcessId = 702,
+                ProcessName = "vlc",
+                Title = "VLC media player",
+                IsMinimized = false
+            },
+            originalPlacement);
+
+        var journalStore = new InMemoryRecoveryJournalStore();
+        var coordinator = new SessionCoordinator(audio, desktop, journalStore, new MemoryLogger());
+        var profile = new SessionProfile
+        {
+            Name = "Quick Split",
+            WindowRules = new List<AppWindowRule>
+            {
+                new("vlc", WindowRuleAction.MoveToMonitor, @"\\.\DISPLAY2")
+            }
+        };
+
+        OperationResult start = coordinator.StartSession(profile);
+        TestAssert.True(start.Success, $"StartSession should succeed: {start.Message}");
+        TestAssert.Equal(1920, desktop.GetPlacement(7002).Left, "VLC should initially move to Display 2.");
+
+        // User manually moves and resizes VLC on Display 2 during the active session.
+        var userMovedPlacement = new WindowPlacementSnapshot(
+            Left: 2150,
+            Top: 180,
+            Width: 960,
+            Height: 640,
+            WasMaximized: false,
+            WasMinimized: false);
+        desktop.SetWindowPlacement(7002, userMovedPlacement);
+
+        RestoreReport report = coordinator.EndSessionAndRestore();
+
+        TestAssert.True(report.AllSucceeded, "Restore should succeed while preserving user's window move.");
+        TestAssert.Equal(0, report.RestoredCount, "User-moved window must not be snapped back.");
+        TestAssert.Equal(1, report.SkippedUserModifiedCount, "SkippedUserModifiedCount must increment for user-moved window.");
+        TestAssert.Equal(0, report.FailedCount, "Zero failures expected.");
+        TestAssert.Equal(userMovedPlacement, desktop.TryGetWindowPlacement(7002), "Window must stay where the user put it.");
+    }
+
+    private static void Test_MoveToMonitor_FailureRollsBackPriorAudioChanges()
+    {
+        var audio = new FakeAudioControlService();
+        audio.AddOrUpdateSession(new FakeAudioSessionState
+        {
+            SessionInstanceId = "sess-game",
+            ProcessId = 801,
+            ProcessName = "steam_game",
+            IsMuted = false,
+            Volume = 0.85f
+        });
+
+        var desktop = new FakeVirtualDesktopService();
+        var originalPlacement = new WindowPlacementSnapshot(
+            Left: 100,
+            Top: 100,
+            Width: 1280,
+            Height: 720,
+            WasMaximized: false,
+            WasMinimized: false);
+
+        desktop.AddWindow(
+            new FakeWindowState
+            {
+                Handle = 8001,
+                ProcessId = 802,
+                ProcessName = "vlc",
+                Title = "VLC media player",
+                IsMinimized = false
+            },
+            originalPlacement);
+
+        // Simulate display move failure (e.g., disconnected display or UIPI limitation) AFTER audio mute succeeds.
+        desktop.FailNextMoveForHandles.Add(8001);
+        desktop.FailNextMoveWithSupportedLimitation = true;
+
+        var journalStore = new InMemoryRecoveryJournalStore();
+        var coordinator = new SessionCoordinator(audio, desktop, journalStore, new MemoryLogger());
+        var profile = new SessionProfile
+        {
+            Name = "Quick Split",
+            AudioRules = new List<AppAudioRule>
+            {
+                new("steam_game", AudioRuleAction.MuteDuringSession)
+            },
+            WindowRules = new List<AppWindowRule>
+            {
+                new("vlc", WindowRuleAction.MoveToMonitor, @"\\.\DISPLAY2")
+            }
+        };
+
+        OperationResult result = coordinator.StartSession(profile);
+
+        TestAssert.False(result.Success, "StartSession should fail when MoveToMonitor fails.");
+        TestAssert.True(result.IsSupportedLimitation, "Supported limitation flag should propagate from MoveWindowToDisplay.");
+        TestAssert.False(coordinator.HasActiveSession, "No session should remain active after rollback.");
+        TestAssert.False(coordinator.HasPendingRecovery, "Clean rollback should leave no pending recovery.");
+        TestAssert.Null(journalStore.ActiveJournal, "Active journal should be cleared after clean rollback.");
+
+        TestAssert.False(audio.GetState("sess-game").IsMuted, "Prior audio mute must be cleanly rolled back to unmuted.");
+        TestAssert.Equal(originalPlacement, desktop.TryGetWindowPlacement(8001), "Failed window should stay at original placement.");
     }
 
     private static string CreateIsolatedTempDir()

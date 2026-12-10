@@ -183,6 +183,313 @@ public sealed class SafeVirtualDesktopService : IVirtualDesktopService
         }
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<DisplayMonitorInfo> GetDisplays()
+    {
+        var rawMonitors = new List<(string DeviceName, bool IsPrimary, int WorkLeft, int WorkTop, int WorkWidth, int WorkHeight)>();
+
+        try
+        {
+            VirtualDesktopComInterop.EnumDisplayMonitors(
+                0,
+                0,
+                (hMonitor, _, _, _) =>
+                {
+                    try
+                    {
+                        var info = new VirtualDesktopComInterop.MONITORINFOEXW
+                        {
+                            cbSize = (uint)Marshal.SizeOf<VirtualDesktopComInterop.MONITORINFOEXW>(),
+                            szDevice = string.Empty
+                        };
+
+                        if (!VirtualDesktopComInterop.GetMonitorInfoW(hMonitor, ref info))
+                        {
+                            return true;
+                        }
+
+                        bool isPrimary = (info.dwFlags & VirtualDesktopComInterop.MonitorInfoFPrimary) != 0;
+                        string deviceName = string.IsNullOrWhiteSpace(info.szDevice)
+                            ? $"DISPLAY_{rawMonitors.Count + 1}"
+                            : info.szDevice.TrimEnd('\0');
+
+                        int workWidth = Math.Max(0, info.rcWork.Right - info.rcWork.Left);
+                        int workHeight = Math.Max(0, info.rcWork.Bottom - info.rcWork.Top);
+
+                        rawMonitors.Add((
+                            deviceName,
+                            isPrimary,
+                            info.rcWork.Left,
+                            info.rcWork.Top,
+                            workWidth,
+                            workHeight));
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.Warning(LogCategory, $"Skipped monitor 0x{hMonitor:X} during enumeration: {ex.Message}");
+                    }
+
+                    return true;
+                },
+                0);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(LogCategory, $"Display enumeration failed: {ex.Message}");
+        }
+
+        if (rawMonitors.Count == 0)
+        {
+            return Array.Empty<DisplayMonitorInfo>();
+        }
+
+        var ordered = rawMonitors
+            .OrderByDescending(m => m.IsPrimary)
+            .ThenBy(m => m.WorkLeft)
+            .ThenBy(m => m.WorkTop)
+            .ThenBy(m => m.DeviceName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var displays = new List<DisplayMonitorInfo>(ordered.Count);
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            var m = ordered[i];
+            int index = i + 1;
+            string label = m.IsPrimary ? $"Display {index} (Primary)" : $"Display {index}";
+            displays.Add(new DisplayMonitorInfo(
+                DeviceName: m.DeviceName,
+                Index: index,
+                FriendlyLabel: label,
+                IsPrimary: m.IsPrimary,
+                WorkAreaLeft: m.WorkLeft,
+                WorkAreaTop: m.WorkTop,
+                WorkAreaWidth: m.WorkWidth,
+                WorkAreaHeight: m.WorkHeight));
+        }
+
+        return displays;
+    }
+
+    /// <inheritdoc />
+    public WindowPlacementSnapshot? TryGetWindowPlacement(nint windowHandle)
+    {
+        if (windowHandle == 0 || !VirtualDesktopComInterop.IsWindow(windowHandle))
+        {
+            return null;
+        }
+
+        var placement = new VirtualDesktopComInterop.WINDOWPLACEMENT
+        {
+            length = Marshal.SizeOf<VirtualDesktopComInterop.WINDOWPLACEMENT>()
+        };
+        if (!VirtualDesktopComInterop.GetWindowPlacement(windowHandle, ref placement))
+        {
+            return null;
+        }
+
+        bool wasMaximized = placement.showCmd == VirtualDesktopComInterop.SwMaximize;
+        bool wasMinimized = placement.showCmd == VirtualDesktopComInterop.SwShowMinimized ||
+                            placement.showCmd == VirtualDesktopComInterop.SwMinimize ||
+                            VirtualDesktopComInterop.IsIconic(windowHandle);
+
+        VirtualDesktopComInterop.RECT bounds;
+        if (wasMinimized || !VirtualDesktopComInterop.GetWindowRect(windowHandle, out bounds))
+        {
+            bounds = placement.rcNormalPosition;
+        }
+
+        int width = Math.Max(1, bounds.Right - bounds.Left);
+        int height = Math.Max(1, bounds.Bottom - bounds.Top);
+
+        return new WindowPlacementSnapshot(
+            Left: bounds.Left,
+            Top: bounds.Top,
+            Width: width,
+            Height: height,
+            WasMaximized: wasMaximized,
+            WasMinimized: wasMinimized);
+    }
+
+    /// <inheritdoc />
+    public OperationResult MoveWindowToDisplay(nint windowHandle, string monitorDeviceName)
+    {
+        if (windowHandle == 0 || !VirtualDesktopComInterop.IsWindow(windowHandle))
+        {
+            return new OperationResult(false, "The target window is no longer open.");
+        }
+
+        DisplayMonitorInfo? targetDisplay = GetDisplays()
+            .FirstOrDefault(d => string.Equals(d.DeviceName, monitorDeviceName, StringComparison.OrdinalIgnoreCase));
+
+        if (targetDisplay is null)
+        {
+            return new OperationResult(false, $"Display '{monitorDeviceName}' is no longer connected.");
+        }
+
+        var placement = new VirtualDesktopComInterop.WINDOWPLACEMENT
+        {
+            length = Marshal.SizeOf<VirtualDesktopComInterop.WINDOWPLACEMENT>()
+        };
+        bool hasPlacement = VirtualDesktopComInterop.GetWindowPlacement(windowHandle, ref placement);
+        bool isMinimized = (hasPlacement && (placement.showCmd == VirtualDesktopComInterop.SwShowMinimized ||
+                                             placement.showCmd == VirtualDesktopComInterop.SwMinimize)) ||
+                           VirtualDesktopComInterop.IsIconic(windowHandle);
+        bool isMaximized = hasPlacement && placement.showCmd == VirtualDesktopComInterop.SwMaximize;
+
+        if (isMinimized || isMaximized)
+        {
+            Marshal.SetLastPInvokeError(0);
+            bool restoreResult = VirtualDesktopComInterop.ShowWindowAsync(windowHandle, VirtualDesktopComInterop.SwRestore);
+            int restoreError = Marshal.GetLastWin32Error();
+            if (!restoreResult && restoreError == VirtualDesktopComInterop.ErrorAccessDenied)
+            {
+                return new OperationResult(
+                    false,
+                    "Windows blocked moving this window because it is running with elevated (Administrator) privileges.",
+                    IsSupportedLimitation: true);
+            }
+        }
+
+        (int currentWidth, int currentHeight) = ReadWindowDimensions(windowHandle, hasPlacement, placement, isMinimized || isMaximized);
+
+        int minWidth = Math.Min(200, targetDisplay.WorkAreaWidth);
+        int minHeight = Math.Min(150, targetDisplay.WorkAreaHeight);
+        int targetWidth = Math.Clamp(currentWidth, minWidth, Math.Max(minWidth, targetDisplay.WorkAreaWidth));
+        int targetHeight = Math.Clamp(currentHeight, minHeight, Math.Max(minHeight, targetDisplay.WorkAreaHeight));
+
+        int targetLeft = targetDisplay.WorkAreaLeft + Math.Max(0, (targetDisplay.WorkAreaWidth - targetWidth) / 2);
+        int targetTop = targetDisplay.WorkAreaTop + Math.Max(0, (targetDisplay.WorkAreaHeight - targetHeight) / 2);
+
+        Marshal.SetLastPInvokeError(0);
+        bool moved = VirtualDesktopComInterop.SetWindowPos(
+            windowHandle,
+            0,
+            targetLeft,
+            targetTop,
+            targetWidth,
+            targetHeight,
+            VirtualDesktopComInterop.SwpNoZOrder | VirtualDesktopComInterop.SwpNoActivate);
+        int lastError = Marshal.GetLastWin32Error();
+
+        if (!moved && lastError == VirtualDesktopComInterop.ErrorAccessDenied)
+        {
+            return new OperationResult(
+                false,
+                "Windows blocked moving this window because it is running with elevated (Administrator) privileges.",
+                IsSupportedLimitation: true);
+        }
+
+        if (!VirtualDesktopComInterop.IsWindow(windowHandle))
+        {
+            return new OperationResult(false, "The target window closed before it could be moved.");
+        }
+
+        if (!moved)
+        {
+            string errorSuffix = lastError != 0 ? $" (Win32 error {lastError})" : string.Empty;
+            return new OperationResult(false, $"Windows declined moving the window to {targetDisplay.FriendlyLabel}{errorSuffix}.");
+        }
+
+        return new OperationResult(true, $"Moved window to {targetDisplay.FriendlyLabel}.");
+    }
+
+    /// <inheritdoc />
+    public OperationResult RestoreWindowPlacement(nint windowHandle, WindowPlacementSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        if (windowHandle == 0 || !VirtualDesktopComInterop.IsWindow(windowHandle))
+        {
+            return new OperationResult(false, "The target window is no longer open.");
+        }
+
+        int width = Math.Max(200, snapshot.Width);
+        int height = Math.Max(150, snapshot.Height);
+
+        Marshal.SetLastPInvokeError(0);
+        bool positioned = VirtualDesktopComInterop.SetWindowPos(
+            windowHandle,
+            0,
+            snapshot.Left,
+            snapshot.Top,
+            width,
+            height,
+            VirtualDesktopComInterop.SwpNoZOrder | VirtualDesktopComInterop.SwpNoActivate);
+        int posError = Marshal.GetLastWin32Error();
+
+        if (!positioned && posError == VirtualDesktopComInterop.ErrorAccessDenied)
+        {
+            return new OperationResult(
+                false,
+                "Windows blocked restoring this window because it is running with elevated (Administrator) privileges.",
+                IsSupportedLimitation: true);
+        }
+
+        if (!VirtualDesktopComInterop.IsWindow(windowHandle))
+        {
+            return new OperationResult(false, "The target window closed before its placement could be restored.");
+        }
+
+        if (!positioned)
+        {
+            string errorSuffix = posError != 0 ? $" (Win32 error {posError})" : string.Empty;
+            return new OperationResult(false, $"Windows declined restoring the window placement{errorSuffix}.");
+        }
+
+        int showCommand = snapshot.WasMaximized
+            ? VirtualDesktopComInterop.SwMaximize
+            : snapshot.WasMinimized
+                ? VirtualDesktopComInterop.SwMinimize
+                : VirtualDesktopComInterop.SwRestore;
+
+        Marshal.SetLastPInvokeError(0);
+        bool shown = VirtualDesktopComInterop.ShowWindowAsync(windowHandle, showCommand);
+        int showError = Marshal.GetLastWin32Error();
+
+        if (!shown && showError == VirtualDesktopComInterop.ErrorAccessDenied)
+        {
+            return new OperationResult(
+                false,
+                "Windows blocked restoring this window's state because it is running with elevated (Administrator) privileges.",
+                IsSupportedLimitation: true);
+        }
+
+        if (!VirtualDesktopComInterop.IsWindow(windowHandle))
+        {
+            return new OperationResult(false, "The target window closed before its placement could be restored.");
+        }
+
+        return new OperationResult(true, "Window placement restored.");
+    }
+
+    private static (int Width, int Height) ReadWindowDimensions(
+        nint windowHandle,
+        bool hasPlacement,
+        VirtualDesktopComInterop.WINDOWPLACEMENT placement,
+        bool preferNormalRect)
+    {
+        int width = 0;
+        int height = 0;
+
+        if (!preferNormalRect && VirtualDesktopComInterop.GetWindowRect(windowHandle, out VirtualDesktopComInterop.RECT rect))
+        {
+            width = rect.Right - rect.Left;
+            height = rect.Bottom - rect.Top;
+        }
+        else if (hasPlacement)
+        {
+            width = placement.rcNormalPosition.Right - placement.rcNormalPosition.Left;
+            height = placement.rcNormalPosition.Bottom - placement.rcNormalPosition.Top;
+        }
+        else if (VirtualDesktopComInterop.GetWindowRect(windowHandle, out VirtualDesktopComInterop.RECT fallbackRect))
+        {
+            width = fallbackRect.Right - fallbackRect.Left;
+            height = fallbackRect.Bottom - fallbackRect.Top;
+        }
+
+        return (width > 0 ? width : 800, height > 0 ? height : 600);
+    }
+
     private IVirtualDesktopManager? TryCreateVirtualDesktopManager()
     {
         try

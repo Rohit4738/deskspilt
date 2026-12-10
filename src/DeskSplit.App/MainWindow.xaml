@@ -2,10 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DeskSplit — Safe Windows Audio &amp; Workspace Splitter"
-        Width="1120"
-        Height="760"
-        MinWidth="960"
-        MinHeight="660"
+        Width="1160"
+        Height="800"
+        MinWidth="980"
+        MinHeight="680"
         WindowStartupLocation="CenterScreen">
 
     <Grid Margin="16">
@@ -40,7 +40,7 @@
                                        Foreground="#1E40AF" />
                         </Border>
                     </StackPanel>
-                    <TextBlock Text="Temporarily mute distracting apps and minimize clutter during focus or screen-sharing — then restore everything safely."
+                    <TextBlock Text="Split your game on Phone / Steam Link and VLC on your Laptop &amp; Headphones safely — every change is tracked and reversible."
                                Foreground="{StaticResource SecondaryTextBrush}"
                                FontSize="12.5"
                                Margin="0,4,16,0"
@@ -55,7 +55,7 @@
                                    Foreground="{StaticResource MutedTextBrush}"
                                    Margin="0,0,0,3" />
                         <StackPanel Orientation="Horizontal">
-                            <ComboBox Width="190"
+                            <ComboBox Width="180"
                                       Height="32"
                                       VerticalContentAlignment="Center"
                                       ItemsSource="{Binding Profiles}"
@@ -72,7 +72,7 @@
                                     Command="{Binding RefreshCommand}"
                                     Margin="6,0,0,0"
                                     Padding="10,6"
-                                    ToolTip="Refresh live playback devices, audio apps, and open windows" />
+                                    ToolTip="Refresh live playback devices, audio apps, displays, and open windows" />
                         </StackPanel>
                     </StackPanel>
 
@@ -81,13 +81,13 @@
                                 Style="{StaticResource SuccessButtonStyle}"
                                 Command="{Binding StartSessionCommand}"
                                 Margin="0,0,8,0"
-                                Padding="16,8"
+                                Padding="14,8"
                                 ToolTip="Record current app audio and window states, then apply this profile's rules" />
                         <Button Content="End Session &amp; Restore"
                                 Style="{StaticResource PrimaryButtonStyle}"
                                 Command="{Binding EndSessionCommand}"
                                 Margin="0,0,8,0"
-                                Padding="16,8"
+                                Padding="14,8"
                                 ToolTip="End the current session and safely restore your previous app states" />
                         <Button Content="Restore Previous Configuration"
                                 Style="{StaticResource RestoreButtonStyle}"
@@ -168,14 +168,387 @@
         <TabControl Grid.Row="2" Background="Transparent" BorderThickness="0">
             <TabControl.Resources>
                 <Style TargetType="TabItem">
-                    <Setter Property="Padding" Value="16,9" />
+                    <Setter Property="Padding" Value="15,9" />
                     <Setter Property="FontSize" Value="13.5" />
                     <Setter Property="FontWeight" Value="SemiBold" />
                 </Style>
             </TabControl.Resources>
 
-            <!-- TAB 1: AUDIO ISOLATION -->
-            <TabItem Header="1. Audio Isolation">
+            <!-- TAB 1: QUICK SPLIT (GAME + VLC) -->
+            <TabItem Header="1. Quick Split (Game + VLC)">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
+                    <StackPanel>
+                        <!-- Quick Intro Strip -->
+                        <Border Style="{StaticResource InfoCalloutStyle}" Margin="0,0,0,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="Simple 2-App Setup: Game on Phone / Steam Link + VLC on Laptop &amp; Headphones"
+                                               FontWeight="Bold"
+                                               FontSize="14"
+                                               Foreground="#1E3A8A" />
+                                    <TextBlock TextWrapping="Wrap"
+                                               Margin="0,3,0,0"
+                                               Foreground="#1E40AF"
+                                               Text="Pick your two apps below, verify VLC is routed to your Headphones in Windows Sound Mixer, and click Start Quick Split. Everything is reversible in one click." />
+                                </StackPanel>
+                                <Border Grid.Column="1"
+                                        Background="#FFFFFF"
+                                        BorderBrush="#BFDBFE"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,6"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding DisplayCountSummaryText}"
+                                               FontWeight="SemiBold"
+                                               FontSize="12"
+                                               Foreground="#1E40AF" />
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- TWO-COLUMN QUICK SPLIT CARDS -->
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- CARD 1: PROGRAM 1 (GAME / STREAMED APP) -->
+                            <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Program 1: Game / Streamed App"
+                                                       FontSize="16"
+                                                       FontWeight="Bold" />
+                                            <TextBlock Text="Stays on your main stream for Phone / Steam Link"
+                                                       Foreground="{StaticResource SecondaryTextBrush}"
+                                                       FontSize="12"
+                                                       Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1"
+                                                Background="#DBEAFE"
+                                                CornerRadius="4"
+                                                Padding="8,3"
+                                                VerticalAlignment="Top">
+                                            <TextBlock Text="Phone / Steam Link"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#1E40AF" />
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- Program 1 App Picker -->
+                                    <TextBlock Text="1. Select or type the Game / App process name"
+                                               FontWeight="SemiBold"
+                                               Margin="0,4,0,4" />
+                                    <ComboBox Height="34"
+                                              VerticalContentAlignment="Center"
+                                              IsEditable="True"
+                                              ItemsSource="{Binding AvailableProcessNames}"
+                                              Text="{Binding Program1ProcessName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              IsEnabled="{Binding CanEditProfileRules}"
+                                              ToolTip="Pick a running app or type any process name without .exe (for example: steam, eldenring, RocketLeague)" />
+                                    <TextBlock Text="Type or pick the app name without .exe (for example: steam or your game's process name)."
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               FontSize="11.5"
+                                               Margin="0,4,0,12"
+                                               TextWrapping="Wrap" />
+
+                                    <!-- Program 1 Display Picker -->
+                                    <TextBlock Text="2. Screen Placement during Split"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,4" />
+                                    <ComboBox Height="34"
+                                              VerticalContentAlignment="Center"
+                                              ItemsSource="{Binding Program1PlacementOptions}"
+                                              SelectedValue="{Binding SelectedProgram1PlacementKey, Mode=TwoWay}"
+                                              SelectedValuePath="Key"
+                                              DisplayMemberPath="Label"
+                                              IsEnabled="{Binding CanEditProfileRules}"
+                                              ToolTip="Choose which monitor Program 1 stays on (Primary Monitor is recommended for Steam Link)" />
+                                    <TextBlock Text="Primary Monitor is usually what Steam Link streams to your phone."
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               FontSize="11.5"
+                                               Margin="0,4,0,14"
+                                               TextWrapping="Wrap" />
+
+                                    <!-- Live Running & Audio Status Badge -->
+                                    <TextBlock Text="Live Status"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,4" />
+                                    <Border CornerRadius="6" BorderThickness="1" Padding="12,10" Margin="0,0,0,12">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="#F8FAFC" />
+                                                <Setter Property="BorderBrush" Value="#E2E8F0" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Program1StatusTone}" Value="Success">
+                                                        <Setter Property="Background" Value="#F0FDF4" />
+                                                        <Setter Property="BorderBrush" Value="#86EFAC" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Program1StatusTone}" Value="Info">
+                                                        <Setter Property="Background" Value="#EFF6FF" />
+                                                        <Setter Property="BorderBrush" Value="#BFDBFE" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding Program1StatusText}"
+                                                   TextWrapping="Wrap"
+                                                   FontWeight="Medium"
+                                                   Foreground="{StaticResource PrimaryTextBrush}" />
+                                    </Border>
+
+                                    <!-- Reassurance Note -->
+                                    <Border Background="{StaticResource SubtleSurfaceBrush}"
+                                            BorderBrush="{StaticResource CardBorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="12,10">
+                                        <TextBlock TextWrapping="Wrap"
+                                                   FontSize="12"
+                                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                                   Text="Audio Note: DeskSplit automatically keeps Program 1 unmuted and audible so Steam Link can stream its sound to your phone." />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- CARD 2: PROGRAM 2 (VLC / COMPANION APP) -->
+                            <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Program 2: VLC / Companion App"
+                                                       FontSize="16"
+                                                       FontWeight="Bold" />
+                                            <TextBlock Text="Keeps audio on your Headphones &amp; window off your game"
+                                                       Foreground="{StaticResource SecondaryTextBrush}"
+                                                       FontSize="12"
+                                                       Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1"
+                                                Background="#DCFCE7"
+                                                CornerRadius="4"
+                                                Padding="8,3"
+                                                VerticalAlignment="Top">
+                                            <TextBlock Text="Laptop &amp; Headphones"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#166534" />
+                                        </Border>
+                                    </Grid>
+
+                                    <!-- Program 2 App Picker -->
+                                    <TextBlock Text="1. Select or type your Companion App"
+                                               FontWeight="SemiBold"
+                                               Margin="0,4,0,4" />
+                                    <ComboBox Height="34"
+                                              VerticalContentAlignment="Center"
+                                              IsEditable="True"
+                                              ItemsSource="{Binding AvailableProcessNames}"
+                                              Text="{Binding Program2ProcessName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              IsEnabled="{Binding CanEditProfileRules}"
+                                              ToolTip="Defaults to vlc (without .exe). You can pick any running app or type another process name." />
+
+                                    <!-- Headphones Output Device Picker -->
+                                    <TextBlock Text="2. Which device are your Headphones?"
+                                               FontWeight="SemiBold"
+                                               Margin="0,12,0,4" />
+                                    <ComboBox Height="34"
+                                              VerticalContentAlignment="Center"
+                                              ItemsSource="{Binding PlaybackDevices}"
+                                              SelectedValue="{Binding SelectedHeadphonesDeviceId, Mode=TwoWay}"
+                                              SelectedValuePath="DeviceId"
+                                              DisplayMemberPath="FriendlyName"
+                                              ToolTip="Pick the Headphones output device you want Program 2 to use" />
+
+                                    <!-- Live Audio Routing Verification Box -->
+                                    <TextBlock Text="Live Audio Routing Verification"
+                                               FontWeight="SemiBold"
+                                               Margin="0,12,0,4" />
+                                    <Border CornerRadius="6" BorderThickness="1" Padding="12,10" Margin="0,0,0,10">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="#EFF6FF" />
+                                                <Setter Property="BorderBrush" Value="#BFDBFE" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Program2AudioRoutingState}" Value="Matched">
+                                                        <Setter Property="Background" Value="#F0FDF4" />
+                                                        <Setter Property="BorderBrush" Value="#86EFAC" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Program2AudioRoutingState}" Value="Mismatch">
+                                                        <Setter Property="Background" Value="#FFFBEB" />
+                                                        <Setter Property="BorderBrush" Value="#FCD34D" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Program2AudioStatusTitle}"
+                                                       FontWeight="Bold"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource PrimaryTextBrush}" />
+                                            <TextBlock Text="{Binding Program2AudioStatusDetail}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,4,0,0"
+                                                       FontSize="12.5"
+                                                       Foreground="{StaticResource SecondaryTextBrush}" />
+
+                                            <!-- Mismatch action area -->
+                                            <StackPanel Margin="0,10,0,0">
+                                                <StackPanel.Style>
+                                                    <Style TargetType="StackPanel">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Program2AudioRoutingState}" Value="Mismatch">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </StackPanel.Style>
+
+                                                <Button Content="{Binding Program2OpenMixerButtonText}"
+                                                        Style="{StaticResource RestoreButtonStyle}"
+                                                        Command="{Binding OpenWindowsAppVolumeCommand}"
+                                                        HorizontalAlignment="Left"
+                                                        Padding="12,7"
+                                                        ToolTip="Safely opens Windows Settings -> System -> Sound -> Volume mixer (ms-settings:apps-volume)" />
+                                                <TextBlock Text="Step 1: Click above to open Windows Sound Mixer.  Step 2: Change VLC's Output device to your Headphones, then click Refresh."
+                                                           TextWrapping="Wrap"
+                                                           FontSize="11.5"
+                                                           Margin="0,6,0,0"
+                                                           Foreground="#92400E" />
+                                            </StackPanel>
+
+                                            <!-- No-session quick helper -->
+                                            <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
+                                                <StackPanel.Style>
+                                                    <Style TargetType="StackPanel">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Program2AudioRoutingState}" Value="NoSession">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </StackPanel.Style>
+
+                                                <Button Content="Open Windows Sound Mixer"
+                                                        Command="{Binding OpenWindowsAppVolumeCommand}"
+                                                        Padding="10,5"
+                                                        FontSize="12"
+                                                        Margin="0,0,8,0" />
+                                                <Button Content="Refresh Status"
+                                                        Command="{Binding RefreshCommand}"
+                                                        Padding="10,5"
+                                                        FontSize="12" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <CheckBox Content="Keep Program 2 unmuted &amp; audible in my Headphones during Quick Split"
+                                              IsChecked="{Binding KeepProgram2Audible, Mode=TwoWay}"
+                                              IsEnabled="{Binding CanEditProfileRules}"
+                                              Margin="0,0,0,12" />
+
+                                    <!-- Program 2 Display / Window Placement Picker -->
+                                    <TextBlock Text="3. Window Placement during Split"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,4" />
+                                    <ComboBox Height="34"
+                                              VerticalContentAlignment="Center"
+                                              ItemsSource="{Binding Program2PlacementOptions}"
+                                              SelectedValue="{Binding SelectedProgram2PlacementKey, Mode=TwoWay}"
+                                              SelectedValuePath="Key"
+                                              DisplayMemberPath="Label"
+                                              IsEnabled="{Binding CanEditProfileRules}"
+                                              ToolTip="Choose which screen to place Program 2 on, or minimize/leave it untouched" />
+                                    <TextBlock Text="{Binding Program2WindowStatusText}"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               FontSize="11.5"
+                                               Margin="0,4,0,0" />
+
+                                    <!-- Single-Monitor Friendly Honest Notice -->
+                                    <Border Style="{StaticResource WarningCalloutStyle}"
+                                            Margin="0,10,0,0"
+                                            Visibility="{Binding IsSingleDisplay, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock TextWrapping="Wrap"
+                                                   FontSize="12"
+                                                   Foreground="#92400E"
+                                                   Text="1 screen detected: Steam Link mirrors your main screen, so opening VLC on top of the game will show on your phone. For true screen separation without risky virtual display drivers, plug in a 2nd monitor or HDMI dummy plug — DeskSplit will automatically place VLC on Screen 2!" />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- BIG QUICK SPLIT ACTION CARD -->
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel HorizontalAlignment="Center">
+                                <!-- Start Quick Split Button (visible when no session is active) -->
+                                <Button Content="Start Quick Split (Apply Rules &amp; Track Changes)"
+                                        Command="{Binding StartQuickSplitCommand}"
+                                        Padding="28,12"
+                                        FontSize="15"
+                                        MinWidth="360">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource SuccessButtonStyle}">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasActiveSession}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+
+                                <!-- End Split & Restore All Button (visible when session is active) -->
+                                <Button Content="End Split &amp; Restore All"
+                                        Command="{Binding EndSessionCommand}"
+                                        Padding="28,12"
+                                        FontSize="15"
+                                        MinWidth="360">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasActiveSession}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+
+                                <TextBlock Text="DeskSplit records every window position and mute state in %LocalAppData%\DeskSplit before making any changes, so clicking End Split restores everything cleanly."
+                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           FontSize="12"
+                                           Margin="0,8,0,0"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- TAB 2: ALL APPS & AUDIO (ADVANCED) -->
+            <TabItem Header="2. All Apps &amp; Audio">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
                     <StackPanel>
                         <!-- Plain-English explanation + Windows App Volume button -->
@@ -194,7 +567,7 @@
                                     <TextBlock TextWrapping="Wrap"
                                                Margin="0,4,0,0"
                                                Foreground="#1E40AF"
-                                               Text="Choose which running apps should stay audible, be muted, or use a lower volume during your session. Need to send an app (like Spotify or Discord) to a different speaker or headset? Use Windows' official App Volume &amp; Device Preferences instead of risky third-party audio drivers or undocumented hacks." />
+                                               Text="Choose which running apps should stay audible, be muted, or use a lower volume during your session. Need to send an app (like VLC, Spotify, or Discord) to a different speaker or headset? Use Windows' official App Volume &amp; Device Preferences instead of risky third-party audio drivers or undocumented hacks." />
                                 </StackPanel>
 
                                 <Button Grid.Column="1"
@@ -374,10 +747,95 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!-- TAB 2: VIRTUAL DESKTOPS & WINDOWS -->
-            <TabItem Header="2. Virtual Desktops &amp; Windows">
+            <!-- TAB 3: DISPLAYS & VIRTUAL DESKTOPS -->
+            <TabItem Header="3. Displays &amp; Virtual Desktops">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
                     <StackPanel>
+                        <!-- Connected Displays Card -->
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Connected Displays (Monitors)"
+                                                   FontSize="15"
+                                                   FontWeight="Bold" />
+                                        <TextBlock Text="DeskSplit moves windows safely between connected monitors using documented Win32 placement APIs — no virtual display drivers needed."
+                                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                                   FontSize="12"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding DisplayCountSummaryText}"
+                                               FontWeight="SemiBold"
+                                               Foreground="{StaticResource SecondaryTextBrush}"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+
+                                <ItemsControl ItemsSource="{Binding Displays}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{StaticResource SubtleSurfaceBrush}"
+                                                    BorderBrush="{StaticResource CardBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="12,10"
+                                                    Margin="0,0,10,8"
+                                                    MinWidth="240">
+                                                <StackPanel>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding FriendlyLabel}"
+                                                                   FontWeight="Bold"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border Background="#DCFCE7"
+                                                                CornerRadius="4"
+                                                                Padding="6,2"
+                                                                Margin="8,0,0,0"
+                                                                Visibility="{Binding IsPrimary, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="Primary"
+                                                                       FontSize="10.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#166534" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Foreground="{StaticResource SecondaryTextBrush}"
+                                                               FontSize="12"
+                                                               Margin="0,4,0,0">
+                                                        <Run Text="Work Area: " />
+                                                        <Run Text="{Binding WorkAreaWidth, Mode=OneWay}" />
+                                                        <Run Text=" × " />
+                                                        <Run Text="{Binding WorkAreaHeight, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding DeviceName}"
+                                                               Foreground="{StaticResource MutedTextBrush}"
+                                                               FontSize="11"
+                                                               Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Border Style="{StaticResource WarningCalloutStyle}"
+                                        Margin="0,4,0,0"
+                                        Visibility="{Binding IsSingleDisplay, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock TextWrapping="Wrap"
+                                               FontSize="12"
+                                               Foreground="#92400E"
+                                               Text="Only 1 physical screen is currently connected. To place VLC on a second screen while streaming your game via Steam Link, connect a 2nd monitor or an inexpensive HDMI dummy plug." />
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Virtual Desktops Info Callout -->
                         <Border Style="{StaticResource InfoCalloutStyle}" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="How Windows Virtual Desktops Work Safely (IVirtualDesktopManager)"
@@ -387,10 +845,11 @@
                                 <TextBlock TextWrapping="Wrap"
                                            Margin="0,4,0,0"
                                            Foreground="#1E40AF"
-                                           Text="For security and stability, Microsoft's documented IVirtualDesktopManager API only allows an app to move its own windows between Virtual Desktops — third-party windows cannot be moved without risky Explorer hooks. DeskSplit respects this boundary: press Win + Tab in Windows to drag apps between desktops, and use DeskSplit below to safely minimize distracting windows or restore needed ones during a session." />
+                                           Text="For security and stability, Microsoft's documented IVirtualDesktopManager API only allows an app to move its own windows between Virtual Desktops — third-party windows cannot be moved without risky Explorer hooks. DeskSplit respects this boundary: press Win + Tab in Windows to drag apps between desktops, and use DeskSplit below to safely minimize, restore, or place windows onto connected monitors." />
                             </StackPanel>
                         </Border>
 
+                        <!-- Desktop Groups -->
                         <ItemsControl ItemsSource="{Binding DesktopGroups}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -471,15 +930,15 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!-- TAB 3: PROFILES & RECOVERY -->
-            <TabItem Header="3. Profiles &amp; Recovery">
+            <!-- TAB 4: PROFILES, RECOVERY & SAFETY -->
+            <TabItem Header="4. Profiles, Recovery &amp; Safety">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
                     <StackPanel>
                         <!-- Profile Management Card -->
                         <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
                             <StackPanel>
                                 <TextBlock Text="Manage Workspace Profiles" FontSize="15" FontWeight="Bold" />
-                                <TextBlock Text="Profiles store your audio and window preferences in %LocalAppData%\DeskSplit. Create different profiles for Focus Work, Meetings, or Screen Sharing."
+                                <TextBlock Text="Profiles store your audio and window preferences in %LocalAppData%\DeskSplit. Create different profiles for Quick Split, Focus Work, or Meetings."
                                            Foreground="{StaticResource SecondaryTextBrush}"
                                            FontSize="12"
                                            Margin="0,2,0,12" />
@@ -496,7 +955,7 @@
                                                  VerticalContentAlignment="Center"
                                                  Padding="8,0"
                                                  Text="{Binding NewProfileName, UpdateSourceTrigger=PropertyChanged}"
-                                                 ToolTip="Enter a name for a new profile (e.g., Deep Work, Gaming, Presentation)" />
+                                                 ToolTip="Enter a name for a new profile (e.g., Game + VLC, Deep Work, Presentation)" />
                                         <Button Content="Create Profile"
                                                 Style="{StaticResource PrimaryButtonStyle}"
                                                 Command="{Binding CreateProfileCommand}"
@@ -563,7 +1022,7 @@
                         </Border>
 
                         <!-- Local Diagnostics & Reset Card -->
-                        <Border Style="{StaticResource CardBorderStyle}">
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
                             <StackPanel>
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
@@ -611,23 +1070,17 @@
                                 </DataGrid>
                             </StackPanel>
                         </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
 
-            <!-- TAB 4: SAFETY & HELP -->
-            <TabItem Header="4. Safety &amp; Help">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,10,0,0">
-                    <StackPanel>
-                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12">
+                        <!-- Windows Safety Guarantees Card -->
+                        <Border Style="{StaticResource CardBorderStyle}">
                             <StackPanel>
                                 <TextBlock Text="DeskSplit Windows Safety Guarantees"
-                                           FontSize="16"
+                                           FontSize="15"
                                            FontWeight="Bold"
-                                           Margin="0,0,0,8" />
+                                           Margin="0,0,0,6" />
                                 <TextBlock TextWrapping="Wrap"
                                            Foreground="{StaticResource SecondaryTextBrush}"
-                                           Margin="0,0,0,12"
+                                           Margin="0,0,0,10"
                                            Text="DeskSplit is designed to be safe and beginner-friendly. It never alters Windows system internals or leaves your PC in a broken state." />
 
                                 <StackPanel Margin="4,0">
@@ -637,37 +1090,20 @@
 
                                     <TextBlock Text="2. No Registry Edits, No Drivers, No System File Changes" FontWeight="SemiBold" Margin="0,4,0,2" />
                                     <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="14,0,0,8"
-                                               Text="DeskSplit never touches the Windows Registry, never installs virtual audio cables or kernel drivers, and never changes your default speakers or microphone." />
+                                               Text="DeskSplit never touches the Windows Registry, never installs virtual audio cables or virtual display drivers, and never changes your default speakers or microphone." />
 
                                     <TextBlock Text="3. No Process Killing or Explorer Injection" FontWeight="SemiBold" Margin="0,4,0,2" />
                                     <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="14,0,0,8"
-                                               Text="Apps are only muted, adjusted in volume, or minimized using documented Windows user-mode APIs. Nothing is ever force-closed or injected." />
+                                               Text="Apps are only muted, adjusted in volume, minimized, or moved between monitors using documented Windows user-mode APIs. Nothing is ever force-closed or injected." />
 
                                     <TextBlock Text="4. Smart Rollback Respects Your Manual Changes" FontWeight="SemiBold" Margin="0,4,0,2" />
                                     <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="14,0,0,8"
-                                               Text="Before changing any app's mute, volume, or window state, DeskSplit saves the original value in %LocalAppData%\DeskSplit. If you manually unmute or resize an app yourself while a session is running, DeskSplit notices and will NOT overwrite your manual edit when restoring." />
+                                               Text="Before changing any app's mute, volume, or window placement, DeskSplit saves the original value in %LocalAppData%\DeskSplit. If you manually unmute or move an app yourself while a session is running, DeskSplit notices and will NOT overwrite your manual edit when restoring." />
 
                                     <TextBlock Text="5. Crash &amp; Power-Loss Recovery" FontWeight="SemiBold" Margin="0,4,0,2" />
                                     <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="14,0,0,0"
                                                Text="If DeskSplit is closed before a session ends, reopening DeskSplit automatically detects the pending recovery journal and displays the Restore Previous Configuration button." />
                                 </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource CardBorderStyle}">
-                            <StackPanel>
-                                <TextBlock Text="Quick Start Guide for Beginners"
-                                           FontSize="16"
-                                           FontWeight="Bold"
-                                           Margin="0,0,0,8" />
-                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,3"
-                                           Text="• Step 1 (Optional): Press Win + Tab to organize your open windows onto separate Windows Virtual Desktops." />
-                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,3"
-                                           Text="• Step 2: Pick a profile at the top (or create one in Tab 3), then choose audio rules in Tab 1 and window minimize rules in Tab 2." />
-                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,3"
-                                           Text="• Step 3: Click Start Session. DeskSplit records your current settings and applies your workspace rules." />
-                                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,3"
-                                           Text="• Step 4: When finished, click End Session &amp; Restore (or Restore Previous Configuration at any time) to cleanly revert everything." />
                             </StackPanel>
                         </Border>
                     </StackPanel>

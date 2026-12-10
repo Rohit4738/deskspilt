@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using DeskSplit.Core.Contracts;
 
 namespace DeskSplit.Core.Recovery;
@@ -11,6 +12,7 @@ namespace DeskSplit.Core.Recovery;
 public sealed class SessionCoordinator : ISessionCoordinator
 {
     private const float VolumeComparisonTolerance = 0.01f;
+    private const int PlacementComparisonTolerancePixels = 12;
 
     private readonly object _syncRoot = new();
     private readonly IAudioControlService _audioService;
@@ -343,32 +345,87 @@ public sealed class SessionCoordinator : ISessionCoordinator
                     continue;
                 }
 
-                if (rule.Action == WindowRuleAction.LeaveUntouched)
+                switch (rule.Action)
                 {
-                    continue;
-                }
+                    case WindowRuleAction.LeaveUntouched:
+                        continue;
 
-                bool targetMinimized = rule.Action == WindowRuleAction.MinimizeDuringSession;
-                var record = new TrackedChangeRecord
-                {
-                    Kind = TrackedChangeKind.WindowMinimizeState,
-                    TargetKey = $"hwnd:{window.Handle}",
-                    ProcessName = window.ProcessName,
-                    ProcessId = window.ProcessId,
-                    WindowHandle = window.Handle,
-                    OriginalValue = window.IsMinimized.ToString(),
-                    AppliedValue = targetMinimized.ToString(),
-                    RecordedAtUtc = DateTimeOffset.UtcNow
-                };
+                    case WindowRuleAction.MinimizeDuringSession:
+                    case WindowRuleAction.RestoreVisible:
+                    {
+                        bool targetMinimized = rule.Action == WindowRuleAction.MinimizeDuringSession;
+                        var record = new TrackedChangeRecord
+                        {
+                            Kind = TrackedChangeKind.WindowMinimizeState,
+                            TargetKey = $"hwnd:{window.Handle}",
+                            ProcessName = window.ProcessName,
+                            ProcessId = window.ProcessId,
+                            WindowHandle = window.Handle,
+                            OriginalValue = window.IsMinimized.ToString(),
+                            AppliedValue = targetMinimized.ToString(),
+                            RecordedAtUtc = DateTimeOffset.UtcNow
+                        };
 
-                OperationResult? failure = RecordAndApply(
-                    journal,
-                    record,
-                    () => _desktopService.SetWindowMinimized(window.Handle, targetMinimized));
+                        OperationResult? failure = RecordAndApply(
+                            journal,
+                            record,
+                            () => _desktopService.SetWindowMinimized(window.Handle, targetMinimized));
 
-                if (failure is not null)
-                {
-                    return failure;
+                        if (failure is not null)
+                        {
+                            return failure;
+                        }
+
+                        break;
+                    }
+
+                    case WindowRuleAction.MoveToMonitor:
+                    {
+                        if (string.IsNullOrWhiteSpace(rule.TargetMonitorDeviceName))
+                        {
+                            _logger.Warning(
+                                "Session",
+                                $"Skipped MoveToMonitor rule for '{window.ProcessName}' because no target monitor was specified.");
+                            continue;
+                        }
+
+                        WindowPlacementSnapshot? original = _desktopService.TryGetWindowPlacement(window.Handle);
+                        if (original is null)
+                        {
+                            _logger.Warning(
+                                "Session",
+                                $"Skipped MoveToMonitor rule for '{window.ProcessName}' because window placement could not be read.");
+                            continue;
+                        }
+
+                        var record = new TrackedChangeRecord
+                        {
+                            Kind = TrackedChangeKind.WindowPlacement,
+                            TargetKey = $"hwnd:{window.Handle}",
+                            ProcessName = window.ProcessName,
+                            ProcessId = window.ProcessId,
+                            WindowHandle = window.Handle,
+                            OriginalValue = JsonSerializer.Serialize(original),
+                            AppliedValue = string.Empty,
+                            RecordedAtUtc = DateTimeOffset.UtcNow
+                        };
+
+                        string targetMonitor = rule.TargetMonitorDeviceName;
+                        OperationResult? failure = RecordAndApply(
+                            journal,
+                            record,
+                            () => _desktopService.MoveWindowToDisplay(window.Handle, targetMonitor));
+
+                        if (failure is not null)
+                        {
+                            return failure;
+                        }
+
+                        WindowPlacementSnapshot? applied = _desktopService.TryGetWindowPlacement(window.Handle);
+                        record.AppliedValue = JsonSerializer.Serialize(applied ?? original);
+                        _journalStore.SaveJournal(journal);
+                        break;
+                    }
                 }
             }
         }
@@ -493,6 +550,7 @@ public sealed class SessionCoordinator : ISessionCoordinator
             TrackedChangeKind.AppAudioMute => RestoreAudioMute(change),
             TrackedChangeKind.AppAudioVolume => RestoreAudioVolume(change),
             TrackedChangeKind.WindowMinimizeState => RestoreWindowMinimize(change),
+            TrackedChangeKind.WindowPlacement => RestoreWindowPlacement(change),
             _ => MarkFailed(change, $"Unsupported tracked change kind '{change.Kind}'.")
         };
     }
@@ -586,6 +644,69 @@ public sealed class SessionCoordinator : ISessionCoordinator
         change.IsRestored = true;
         change.RestoreNote = $"Restored minimized state to {originalMinimized}.";
         return new RestoreOutcome(RestoreStatus.Restored, $"Restored window state for '{change.ProcessName}' (minimized={originalMinimized}).");
+    }
+
+    private RestoreOutcome RestoreWindowPlacement(TrackedChangeRecord change)
+    {
+        if (!TryDeserializePlacement(change.OriginalValue, out WindowPlacementSnapshot? original) ||
+            !TryDeserializePlacement(change.AppliedValue, out WindowPlacementSnapshot? applied))
+        {
+            return MarkFailed(change, $"Invalid recorded window placement values for '{change.ProcessName}'.");
+        }
+
+        WindowPlacementSnapshot? current = _desktopService.TryGetWindowPlacement(change.WindowHandle);
+        if (current is null)
+        {
+            change.IsRestored = true;
+            change.RestoreNote = "Window is no longer open.";
+            return new RestoreOutcome(RestoreStatus.SkippedUnavailable, "Window is no longer open.");
+        }
+
+        if (!ArePlacementsEquivalent(current, applied!))
+        {
+            change.IsRestored = true;
+            change.RestoreNote = "Preserved user's independent window position.";
+            return new RestoreOutcome(RestoreStatus.SkippedUserModified, "Preserved user's independent window position.");
+        }
+
+        OperationResult result = _desktopService.RestoreWindowPlacement(change.WindowHandle, original!);
+        if (!result.Success)
+        {
+            return MarkFailed(change, $"Failed to restore window placement for '{change.ProcessName}': {result.Message}");
+        }
+
+        change.IsRestored = true;
+        change.RestoreNote = "Restored original window position.";
+        return new RestoreOutcome(RestoreStatus.Restored, $"Restored window position for '{change.ProcessName}'.");
+    }
+
+    private static bool TryDeserializePlacement(string json, out WindowPlacementSnapshot? snapshot)
+    {
+        snapshot = null;
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return false;
+        }
+
+        try
+        {
+            snapshot = JsonSerializer.Deserialize<WindowPlacementSnapshot>(json);
+            return snapshot is not null;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool ArePlacementsEquivalent(WindowPlacementSnapshot current, WindowPlacementSnapshot applied)
+    {
+        return current.WasMinimized == applied.WasMinimized &&
+               current.WasMaximized == applied.WasMaximized &&
+               Math.Abs(current.Left - applied.Left) <= PlacementComparisonTolerancePixels &&
+               Math.Abs(current.Top - applied.Top) <= PlacementComparisonTolerancePixels &&
+               Math.Abs(current.Width - applied.Width) <= PlacementComparisonTolerancePixels &&
+               Math.Abs(current.Height - applied.Height) <= PlacementComparisonTolerancePixels;
     }
 
     private static RestoreOutcome MarkUnavailable(TrackedChangeRecord change, string targetLabel)

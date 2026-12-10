@@ -33,6 +33,8 @@ public sealed record AudioActionOption(AudioRuleAction Action, string Label, str
 
 public sealed record WindowActionOption(WindowRuleAction Action, string Label, string Description);
 
+public sealed record QuickDisplayOption(string Key, string Label, WindowRuleAction Action, string? MonitorDeviceName);
+
 public sealed class AudioSessionRuleItemViewModel : ViewModelBase
 {
     private readonly Action<string, AudioRuleAction, float> _onRuleChanged;
@@ -186,11 +188,51 @@ public sealed class DesktopGroupItemViewModel
 }
 
 /// <summary>
-/// Main ViewModel driving DeskSplit's beginner-friendly audio, virtual desktop,
-/// profile, and recovery experience.
+/// Main ViewModel driving DeskSplit's beginner-friendly Quick Split (Game + VLC),
+/// audio routing verification, multi-display placement, profile, and recovery experience.
 /// </summary>
 public sealed class MainViewModel : ViewModelBase, IDisposable
 {
+    private const string PlacementKeepKey = "KEEP";
+    private const string PlacementMinimizeKey = "MINIMIZE";
+    private const string PlacementLeaveKey = "LEAVE";
+
+    private static readonly HashSet<string> SystemNoiseProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DeskSplit",
+        "explorer",
+        "ApplicationFrameHost",
+        "TextInputHost",
+        "ShellExperienceHost",
+        "SearchHost",
+        "StartMenuExperienceHost",
+        "SystemSettings",
+        "Taskmgr",
+        "svchost",
+        "conhost",
+        "steamwebhelper"
+    };
+
+    private static readonly HashSet<string> NonGameCommonApps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "vlc",
+        "chrome",
+        "msedge",
+        "firefox",
+        "brave",
+        "opera",
+        "discord",
+        "spotify",
+        "ms-teams",
+        "teams",
+        "zoom",
+        "slack",
+        "code",
+        "devenv",
+        "notepad",
+        "notepad++"
+    };
+
     private readonly IAudioControlService _audioService;
     private readonly IVirtualDesktopService _virtualDesktopService;
     private readonly IProfileStore _profileStore;
@@ -202,9 +244,25 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private string _newProfileName = string.Empty;
     private bool _hasActiveSession;
     private bool _hasPendingRecovery;
-    private string _statusBannerText = "Ready. Choose a profile and configure app rules, then click Start Session.";
+    private string _statusBannerText = "Ready. Choose your two apps below or pick a profile, then start your split.";
     private string _statusBannerKind = "Info";
     private string _journalSummaryText = "No active or pending recovery journal.";
+
+    private string _program1ProcessName = string.Empty;
+    private string _selectedProgram1PlacementKey = PlacementKeepKey;
+    private string _program1StatusText = "Enter or pick a game / app name above (for example: steam).";
+    private string _program1StatusTone = "Muted";
+
+    private string _program2ProcessName = "vlc";
+    private string? _selectedHeadphonesDeviceId;
+    private string _selectedProgram2PlacementKey = PlacementLeaveKey;
+    private bool _keepProgram2Audible = true;
+    private string _program2AudioRoutingState = "NoSession";
+    private string _program2AudioStatusTitle = "Waiting for active audio from VLC";
+    private string _program2AudioStatusDetail = "Start playing a video in VLC and click Refresh to verify it outputs to your Headphones.";
+    private string _program2OpenMixerButtonText = "Open Windows Sound Mixer (Send VLC → Headphones)";
+    private string _program2WindowStatusText = "No window detected yet";
+
     private bool _disposed;
 
     public MainViewModel(
@@ -234,13 +292,18 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         {
             new WindowActionOption(WindowRuleAction.LeaveUntouched, "Leave Untouched", "Keep this window exactly as it is."),
             new WindowActionOption(WindowRuleAction.MinimizeDuringSession, "Minimize During Session", "Safely minimize this window while the session runs."),
-            new WindowActionOption(WindowRuleAction.RestoreVisible, "Restore Visible", "Bring this window back up if it was minimized.")
+            new WindowActionOption(WindowRuleAction.RestoreVisible, "Restore Visible", "Bring this window back up if it was minimized."),
+            new WindowActionOption(WindowRuleAction.MoveToMonitor, "Move to Display", "Move this window to the display configured in your profile.")
         };
 
         Profiles = new ObservableCollection<SessionProfile>();
         PlaybackDevices = new ObservableCollection<AudioDeviceInfo>();
         AppAudioSessions = new ObservableCollection<AudioSessionRuleItemViewModel>();
+        Displays = new ObservableCollection<DisplayMonitorInfo>();
         DesktopGroups = new ObservableCollection<DesktopGroupItemViewModel>();
+        AvailableProcessNames = new ObservableCollection<string>();
+        Program1PlacementOptions = new ObservableCollection<QuickDisplayOption>();
+        Program2PlacementOptions = new ObservableCollection<QuickDisplayOption>();
         JournalChanges = new ObservableCollection<TrackedChangeRecord>();
         RecentLogs = new ObservableCollection<LogEntry>();
 
@@ -248,6 +311,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         DeleteProfileCommand = new RelayCommand(DeleteProfile, () => SelectedProfile is not null && Profiles.Count > 1 && !HasActiveSession);
         SaveProfileCommand = new RelayCommand(SaveSelectedProfile, () => SelectedProfile is not null);
 
+        StartQuickSplitCommand = new RelayCommand(
+            StartQuickSplit,
+            () => !HasActiveSession
+                  && SelectedProfile is not null
+                  && (!string.IsNullOrWhiteSpace(Program1ProcessName) || !string.IsNullOrWhiteSpace(Program2ProcessName)));
         StartSessionCommand = new RelayCommand(StartSession, () => !HasActiveSession && SelectedProfile is not null);
         EndSessionCommand = new RelayCommand(EndSession, () => HasActiveSession);
         RestorePreviousConfigCommand = new RelayCommand(
@@ -263,6 +331,9 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         LoadProfiles();
         RefreshAll();
+        AutoPickInitialProgram1();
+        SyncQuickSplitFromSelectedProfile();
+        UpdateQuickSplitLiveStatus();
         EvaluateInitialSessionState();
     }
 
@@ -272,13 +343,18 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public ObservableCollection<SessionProfile> Profiles { get; }
     public ObservableCollection<AudioDeviceInfo> PlaybackDevices { get; }
     public ObservableCollection<AudioSessionRuleItemViewModel> AppAudioSessions { get; }
+    public ObservableCollection<DisplayMonitorInfo> Displays { get; }
     public ObservableCollection<DesktopGroupItemViewModel> DesktopGroups { get; }
+    public ObservableCollection<string> AvailableProcessNames { get; }
+    public ObservableCollection<QuickDisplayOption> Program1PlacementOptions { get; }
+    public ObservableCollection<QuickDisplayOption> Program2PlacementOptions { get; }
     public ObservableCollection<TrackedChangeRecord> JournalChanges { get; }
     public ObservableCollection<LogEntry> RecentLogs { get; }
 
     public RelayCommand CreateProfileCommand { get; }
     public RelayCommand DeleteProfileCommand { get; }
     public RelayCommand SaveProfileCommand { get; }
+    public RelayCommand StartQuickSplitCommand { get; }
     public RelayCommand StartSessionCommand { get; }
     public RelayCommand EndSessionCommand { get; }
     public RelayCommand RestorePreviousConfigCommand { get; }
@@ -295,6 +371,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _selectedProfile, value))
             {
                 SyncRulesFromSelectedProfile();
+                SyncQuickSplitFromSelectedProfile();
+                UpdateQuickSplitLiveStatus();
                 RaiseCommandStates();
             }
         }
@@ -332,6 +410,121 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     }
 
     public bool CanEditProfileRules => !HasActiveSession;
+
+    public bool IsSingleDisplay => Displays.Count < 2;
+
+    public string DisplayCountSummaryText => Displays.Count == 1
+        ? "1 screen detected"
+        : $"{Displays.Count} screens detected";
+
+    public string Program1ProcessName
+    {
+        get => _program1ProcessName;
+        set
+        {
+            if (SetProperty(ref _program1ProcessName, value ?? string.Empty))
+            {
+                UpdateQuickSplitLiveStatus();
+                RaiseCommandStates();
+            }
+        }
+    }
+
+    public string SelectedProgram1PlacementKey
+    {
+        get => _selectedProgram1PlacementKey;
+        set => SetProperty(ref _selectedProgram1PlacementKey, value ?? PlacementKeepKey);
+    }
+
+    public string Program1StatusText
+    {
+        get => _program1StatusText;
+        private set => SetProperty(ref _program1StatusText, value);
+    }
+
+    /// <summary>
+    /// Visual tone for Program 1 live status: "Success", "Info", or "Muted".
+    /// </summary>
+    public string Program1StatusTone
+    {
+        get => _program1StatusTone;
+        private set => SetProperty(ref _program1StatusTone, value);
+    }
+
+    public string Program2ProcessName
+    {
+        get => _program2ProcessName;
+        set
+        {
+            if (SetProperty(ref _program2ProcessName, value ?? string.Empty))
+            {
+                UpdateQuickSplitLiveStatus();
+                RaiseCommandStates();
+            }
+        }
+    }
+
+    public string? SelectedHeadphonesDeviceId
+    {
+        get => _selectedHeadphonesDeviceId;
+        set
+        {
+            if (SetProperty(ref _selectedHeadphonesDeviceId, value))
+            {
+                OnPropertyChanged(nameof(SelectedHeadphonesDeviceName));
+                UpdateQuickSplitLiveStatus();
+            }
+        }
+    }
+
+    public string SelectedHeadphonesDeviceName =>
+        PlaybackDevices.FirstOrDefault(d => string.Equals(d.DeviceId, SelectedHeadphonesDeviceId, StringComparison.OrdinalIgnoreCase))?.FriendlyName
+        ?? "Headphones";
+
+    public string SelectedProgram2PlacementKey
+    {
+        get => _selectedProgram2PlacementKey;
+        set => SetProperty(ref _selectedProgram2PlacementKey, value ?? PlacementLeaveKey);
+    }
+
+    public bool KeepProgram2Audible
+    {
+        get => _keepProgram2Audible;
+        set => SetProperty(ref _keepProgram2Audible, value);
+    }
+
+    /// <summary>
+    /// Live audio verification state for Program 2: "Matched", "Mismatch", or "NoSession".
+    /// </summary>
+    public string Program2AudioRoutingState
+    {
+        get => _program2AudioRoutingState;
+        private set => SetProperty(ref _program2AudioRoutingState, value);
+    }
+
+    public string Program2AudioStatusTitle
+    {
+        get => _program2AudioStatusTitle;
+        private set => SetProperty(ref _program2AudioStatusTitle, value);
+    }
+
+    public string Program2AudioStatusDetail
+    {
+        get => _program2AudioStatusDetail;
+        private set => SetProperty(ref _program2AudioStatusDetail, value);
+    }
+
+    public string Program2OpenMixerButtonText
+    {
+        get => _program2OpenMixerButtonText;
+        private set => SetProperty(ref _program2OpenMixerButtonText, value);
+    }
+
+    public string Program2WindowStatusText
+    {
+        get => _program2WindowStatusText;
+        private set => SetProperty(ref _program2WindowStatusText, value);
+    }
 
     public string StatusBannerText
     {
@@ -413,7 +606,10 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         try
         {
             RefreshAudio();
+            RefreshDisplays();
             RefreshVirtualDesktops();
+            RefreshAvailableProcessNames();
+            UpdateQuickSplitLiveStatus();
             SyncCoordinatorFlags();
             RefreshDiagnostics();
         }
@@ -426,10 +622,24 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     private void RefreshAudio()
     {
+        var previousHeadphonesId = _selectedHeadphonesDeviceId;
+
         PlaybackDevices.Clear();
         foreach (var device in _audioService.GetPlaybackDevices())
         {
             PlaybackDevices.Add(device);
+        }
+
+        if (!string.IsNullOrWhiteSpace(previousHeadphonesId) &&
+            PlaybackDevices.Any(d => string.Equals(d.DeviceId, previousHeadphonesId, StringComparison.OrdinalIgnoreCase)))
+        {
+            _selectedHeadphonesDeviceId = previousHeadphonesId;
+            OnPropertyChanged(nameof(SelectedHeadphonesDeviceId));
+            OnPropertyChanged(nameof(SelectedHeadphonesDeviceName));
+        }
+        else
+        {
+            AutoPickHeadphonesDevice();
         }
 
         AppAudioSessions.Clear();
@@ -443,6 +653,84 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
                 rule?.TargetVolume ?? session.Volume,
                 OnAudioRuleChanged);
             AppAudioSessions.Add(item);
+        }
+    }
+
+    private void RefreshDisplays()
+    {
+        var previousP1Key = _selectedProgram1PlacementKey;
+        var previousP2Key = _selectedProgram2PlacementKey;
+
+        Displays.Clear();
+        foreach (var display in _virtualDesktopService.GetDisplays())
+        {
+            Displays.Add(display);
+        }
+
+        OnPropertyChanged(nameof(IsSingleDisplay));
+        OnPropertyChanged(nameof(DisplayCountSummaryText));
+
+        Program1PlacementOptions.Clear();
+        foreach (var display in Displays)
+        {
+            var label = display.IsPrimary
+                ? $"{display.FriendlyLabel} ({display.WorkAreaWidth}×{display.WorkAreaHeight}) — Recommended for Game"
+                : $"Move to {display.FriendlyLabel} ({display.WorkAreaWidth}×{display.WorkAreaHeight})";
+            Program1PlacementOptions.Add(new QuickDisplayOption(
+                display.DeviceName,
+                label,
+                WindowRuleAction.MoveToMonitor,
+                display.DeviceName));
+        }
+        Program1PlacementOptions.Add(new QuickDisplayOption(
+            PlacementKeepKey,
+            "Keep current position",
+            WindowRuleAction.LeaveUntouched,
+            null));
+
+        Program2PlacementOptions.Clear();
+        foreach (var display in Displays)
+        {
+            var label = display.IsPrimary
+                ? $"Move to {display.FriendlyLabel} ({display.WorkAreaWidth}×{display.WorkAreaHeight})"
+                : $"Move to {display.FriendlyLabel} ({display.WorkAreaWidth}×{display.WorkAreaHeight}) — Recommended 2nd Screen";
+            Program2PlacementOptions.Add(new QuickDisplayOption(
+                display.DeviceName,
+                label,
+                WindowRuleAction.MoveToMonitor,
+                display.DeviceName));
+        }
+        Program2PlacementOptions.Add(new QuickDisplayOption(
+            PlacementMinimizeKey,
+            "Minimize during session",
+            WindowRuleAction.MinimizeDuringSession,
+            null));
+        Program2PlacementOptions.Add(new QuickDisplayOption(
+            PlacementLeaveKey,
+            "Leave window where it is",
+            WindowRuleAction.LeaveUntouched,
+            null));
+
+        if (!string.IsNullOrWhiteSpace(previousP1Key) &&
+            Program1PlacementOptions.Any(o => string.Equals(o.Key, previousP1Key, StringComparison.OrdinalIgnoreCase)))
+        {
+            SelectedProgram1PlacementKey = previousP1Key;
+        }
+        else
+        {
+            var primary = Displays.FirstOrDefault(d => d.IsPrimary) ?? Displays.FirstOrDefault();
+            SelectedProgram1PlacementKey = primary?.DeviceName ?? PlacementKeepKey;
+        }
+
+        if (!string.IsNullOrWhiteSpace(previousP2Key) &&
+            Program2PlacementOptions.Any(o => string.Equals(o.Key, previousP2Key, StringComparison.OrdinalIgnoreCase)))
+        {
+            SelectedProgram2PlacementKey = previousP2Key;
+        }
+        else
+        {
+            var secondary = Displays.FirstOrDefault(d => !d.IsPrimary);
+            SelectedProgram2PlacementKey = secondary?.DeviceName ?? PlacementLeaveKey;
         }
     }
 
@@ -462,6 +750,274 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             });
 
             DesktopGroups.Add(new DesktopGroupItemViewModel(group, windowItems));
+        }
+    }
+
+    private void RefreshAvailableProcessNames()
+    {
+        // Preserve editable ComboBox text across ItemsSource updates.
+        var currentP1 = _program1ProcessName;
+        var currentP2 = _program2ProcessName;
+
+        var discovered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var session in AppAudioSessions)
+        {
+            if (session.IsSystemSoundSession)
+            {
+                continue;
+            }
+
+            var normalized = NormalizeProcessName(session.ProcessName);
+            if (!string.IsNullOrWhiteSpace(normalized) && !string.Equals(normalized, "DeskSplit", StringComparison.OrdinalIgnoreCase))
+            {
+                discovered.Add(normalized);
+            }
+        }
+
+        foreach (var window in DesktopGroups.SelectMany(g => g.Windows))
+        {
+            var normalized = NormalizeProcessName(window.ProcessName);
+            if (!string.IsNullOrWhiteSpace(normalized) && !string.Equals(normalized, "DeskSplit", StringComparison.OrdinalIgnoreCase))
+            {
+                discovered.Add(normalized);
+            }
+        }
+
+        AvailableProcessNames.Clear();
+        foreach (var name in discovered.OrderBy(n => n, StringComparer.OrdinalIgnoreCase))
+        {
+            AvailableProcessNames.Add(name);
+        }
+
+        _program1ProcessName = currentP1;
+        _program2ProcessName = currentP2;
+        OnPropertyChanged(nameof(Program1ProcessName));
+        OnPropertyChanged(nameof(Program2ProcessName));
+    }
+
+    private void AutoPickHeadphonesDevice()
+    {
+        var preferred = PlaybackDevices.FirstOrDefault(d =>
+                            d.FriendlyName.Contains("Headphone", StringComparison.OrdinalIgnoreCase) ||
+                            d.FriendlyName.Contains("Headset", StringComparison.OrdinalIgnoreCase) ||
+                            d.FriendlyName.Contains("Earphone", StringComparison.OrdinalIgnoreCase) ||
+                            d.FriendlyName.Contains("AirPods", StringComparison.OrdinalIgnoreCase) ||
+                            d.FriendlyName.Contains("Buds", StringComparison.OrdinalIgnoreCase))
+                        ?? PlaybackDevices.FirstOrDefault(d =>
+                            !d.FriendlyName.Contains("Steam Streaming", StringComparison.OrdinalIgnoreCase))
+                        ?? PlaybackDevices.FirstOrDefault();
+
+        _selectedHeadphonesDeviceId = preferred?.DeviceId;
+        OnPropertyChanged(nameof(SelectedHeadphonesDeviceId));
+        OnPropertyChanged(nameof(SelectedHeadphonesDeviceName));
+    }
+
+    private void AutoPickInitialProgram1()
+    {
+        if (!string.IsNullOrWhiteSpace(_program1ProcessName))
+        {
+            return;
+        }
+
+        var profileMatch = SelectedProfile?.AudioRules
+            .Select(r => NormalizeProcessName(r.ProcessName))
+            .FirstOrDefault(name =>
+                !string.IsNullOrWhiteSpace(name) &&
+                !string.Equals(name, NormalizeProcessName(Program2ProcessName), StringComparison.OrdinalIgnoreCase) &&
+                !NonGameCommonApps.Contains(name));
+
+        if (!string.IsNullOrWhiteSpace(profileMatch))
+        {
+            Program1ProcessName = profileMatch;
+            return;
+        }
+
+        var activeGameAudio = AppAudioSessions
+            .Where(s => !s.IsSystemSoundSession)
+            .Select(s => NormalizeProcessName(s.ProcessName))
+            .FirstOrDefault(name =>
+                !string.IsNullOrWhiteSpace(name) &&
+                !SystemNoiseProcesses.Contains(name) &&
+                !NonGameCommonApps.Contains(name));
+
+        if (!string.IsNullOrWhiteSpace(activeGameAudio))
+        {
+            Program1ProcessName = activeGameAudio;
+            return;
+        }
+
+        var steamProcess = AvailableProcessNames.FirstOrDefault(
+            n => string.Equals(n, "steam", StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrWhiteSpace(steamProcess))
+        {
+            Program1ProcessName = steamProcess;
+        }
+    }
+
+    private void SyncQuickSplitFromSelectedProfile()
+    {
+        if (SelectedProfile is null)
+        {
+            return;
+        }
+
+        var p2Normalized = NormalizeProcessName(Program2ProcessName);
+        if (!string.IsNullOrWhiteSpace(p2Normalized))
+        {
+            var p2Audio = FindAudioRule(p2Normalized);
+            if (p2Audio is not null)
+            {
+                KeepProgram2Audible = p2Audio.Action != AudioRuleAction.MuteDuringSession;
+            }
+
+            var p2Window = FindWindowRule(p2Normalized);
+            if (p2Window is not null)
+            {
+                ApplyWindowRuleToProgram2Placement(p2Window);
+            }
+        }
+
+        var p1Normalized = NormalizeProcessName(Program1ProcessName);
+        if (!string.IsNullOrWhiteSpace(p1Normalized))
+        {
+            var p1Window = FindWindowRule(p1Normalized);
+            if (p1Window is not null)
+            {
+                ApplyWindowRuleToProgram1Placement(p1Window);
+            }
+        }
+    }
+
+    private void ApplyWindowRuleToProgram1Placement(AppWindowRule rule)
+    {
+        if (rule.Action == WindowRuleAction.MoveToMonitor &&
+            !string.IsNullOrWhiteSpace(rule.TargetMonitorDeviceName) &&
+            Program1PlacementOptions.Any(o => string.Equals(o.Key, rule.TargetMonitorDeviceName, StringComparison.OrdinalIgnoreCase)))
+        {
+            SelectedProgram1PlacementKey = rule.TargetMonitorDeviceName;
+        }
+        else if (rule.Action == WindowRuleAction.LeaveUntouched)
+        {
+            SelectedProgram1PlacementKey = PlacementKeepKey;
+        }
+    }
+
+    private void ApplyWindowRuleToProgram2Placement(AppWindowRule rule)
+    {
+        if (rule.Action == WindowRuleAction.MoveToMonitor &&
+            !string.IsNullOrWhiteSpace(rule.TargetMonitorDeviceName) &&
+            Program2PlacementOptions.Any(o => string.Equals(o.Key, rule.TargetMonitorDeviceName, StringComparison.OrdinalIgnoreCase)))
+        {
+            SelectedProgram2PlacementKey = rule.TargetMonitorDeviceName;
+        }
+        else if (rule.Action == WindowRuleAction.MinimizeDuringSession)
+        {
+            SelectedProgram2PlacementKey = PlacementMinimizeKey;
+        }
+        else if (rule.Action == WindowRuleAction.LeaveUntouched)
+        {
+            SelectedProgram2PlacementKey = PlacementLeaveKey;
+        }
+    }
+
+    private void UpdateQuickSplitLiveStatus()
+    {
+        UpdateProgram1LiveStatus();
+        UpdateProgram2LiveStatus();
+    }
+
+    private void UpdateProgram1LiveStatus()
+    {
+        var p1 = NormalizeProcessName(Program1ProcessName);
+        if (string.IsNullOrWhiteSpace(p1))
+        {
+            Program1StatusText = "Type or select your game / streamed app name above (without .exe).";
+            Program1StatusTone = "Muted";
+            return;
+        }
+
+        var audioMatches = AppAudioSessions
+            .Where(s => !s.IsSystemSoundSession && ProcessMatches(s.ProcessName, p1))
+            .ToList();
+
+        var windowMatches = DesktopGroups
+            .SelectMany(g => g.Windows)
+            .Where(w => ProcessMatches(w.ProcessName, p1))
+            .ToList();
+
+        if (audioMatches.Count > 0)
+        {
+            var devices = string.Join(", ", audioMatches.Select(s => s.DeviceFriendlyName).Distinct());
+            Program1StatusText = $"Running • Audio playing on: {devices}";
+            Program1StatusTone = "Success";
+        }
+        else if (windowMatches.Count > 0)
+        {
+            var windowWord = windowMatches.Count == 1 ? "window" : "windows";
+            Program1StatusText = $"Running ({windowMatches.Count} {windowWord} open) • No active audio detected yet";
+            Program1StatusTone = "Info";
+        }
+        else
+        {
+            Program1StatusText = $"\"{p1}\" is not currently detected running (rules will apply if it is open when you start).";
+            Program1StatusTone = "Muted";
+        }
+    }
+
+    private void UpdateProgram2LiveStatus()
+    {
+        var p2 = NormalizeProcessName(Program2ProcessName);
+        var appLabel = string.IsNullOrWhiteSpace(p2) ? "App" : GetFriendlyAppLabel(p2);
+        var targetDeviceName = SelectedHeadphonesDeviceName;
+
+        Program2OpenMixerButtonText = $"Open Windows Sound Mixer (Send {appLabel} → Headphones)";
+
+        if (string.IsNullOrWhiteSpace(p2))
+        {
+            Program2AudioRoutingState = "NoSession";
+            Program2AudioStatusTitle = "Choose a companion app (such as vlc)";
+            Program2AudioStatusDetail = "Once selected, play audio in the app and click Refresh to verify it goes only to your Headphones.";
+            Program2WindowStatusText = "No app selected";
+            return;
+        }
+
+        var windowCount = DesktopGroups
+            .SelectMany(g => g.Windows)
+            .Count(w => ProcessMatches(w.ProcessName, p2));
+        Program2WindowStatusText = windowCount > 0
+            ? $"Window open ({windowCount}) • Ready for placement"
+            : $"No \"{p2}\" window open right now";
+
+        var audioMatches = AppAudioSessions
+            .Where(s => !s.IsSystemSoundSession && ProcessMatches(s.ProcessName, p2))
+            .ToList();
+
+        if (audioMatches.Count == 0)
+        {
+            Program2AudioRoutingState = "NoSession";
+            Program2AudioStatusTitle = $"No active audio session detected for {appLabel}";
+            Program2AudioStatusDetail = $"Start playing a video in {appLabel} and click Refresh to verify it outputs to your Headphones.";
+            return;
+        }
+
+        bool hasSelectedDevice = !string.IsNullOrWhiteSpace(SelectedHeadphonesDeviceId);
+        bool allOnSelectedHeadphones = hasSelectedDevice && audioMatches.All(
+            s => string.Equals(s.DeviceId, SelectedHeadphonesDeviceId, StringComparison.OrdinalIgnoreCase));
+
+        if (allOnSelectedHeadphones)
+        {
+            Program2AudioRoutingState = "Matched";
+            Program2AudioStatusTitle = $"✓ {appLabel} audio is going ONLY to {targetDeviceName}";
+            Program2AudioStatusDetail = "Safe for phone streaming: Steam Link only captures your game/default stream, not your Headphones.";
+        }
+        else
+        {
+            var actualDevices = string.Join(", ", audioMatches.Select(s => s.DeviceFriendlyName).Distinct());
+            Program2AudioRoutingState = "Mismatch";
+            Program2AudioStatusTitle = $"⚠ {appLabel} is playing on {actualDevices} (not {targetDeviceName})";
+            Program2AudioStatusDetail = $"In Windows Settings, set {appLabel}'s Output to \"{targetDeviceName}\" so Steam Link on your phone doesn't hear it.";
         }
     }
 
@@ -505,7 +1061,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
 
         return SelectedProfile.AudioRules.FirstOrDefault(
-            r => string.Equals(r.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+            r => ProcessMatches(r.ProcessName, processName));
     }
 
     private AppWindowRule? FindWindowRule(string processName)
@@ -516,7 +1072,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
 
         return SelectedProfile.WindowRules.FirstOrDefault(
-            r => string.Equals(r.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+            r => ProcessMatches(r.ProcessName, processName));
     }
 
     private void SyncRulesFromSelectedProfile()
@@ -547,7 +1103,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
 
         SelectedProfile.AudioRules.RemoveAll(
-            r => string.Equals(r.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+            r => ProcessMatches(r.ProcessName, processName));
 
         if (action != AudioRuleAction.LeaveUntouched)
         {
@@ -556,8 +1112,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         SelectedProfile.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
-        foreach (var sibling in AppAudioSessions.Where(
-                     s => string.Equals(s.ProcessName, processName, StringComparison.OrdinalIgnoreCase)))
+        foreach (var sibling in AppAudioSessions.Where(s => ProcessMatches(s.ProcessName, processName)))
         {
             sibling.ApplyRuleSilently(action, targetVolume);
         }
@@ -570,20 +1125,24 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        var existingRule = FindWindowRule(processName);
+        var preservedMonitor = action == WindowRuleAction.MoveToMonitor
+            ? existingRule?.TargetMonitorDeviceName ?? Displays.FirstOrDefault(d => !d.IsPrimary)?.DeviceName ?? Displays.FirstOrDefault()?.DeviceName
+            : null;
+
         SelectedProfile.WindowRules.RemoveAll(
-            r => string.Equals(r.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+            r => ProcessMatches(r.ProcessName, processName));
 
         if (action != WindowRuleAction.LeaveUntouched)
         {
-            SelectedProfile.WindowRules.Add(new AppWindowRule(processName, action));
+            SelectedProfile.WindowRules.Add(new AppWindowRule(processName, action, preservedMonitor));
         }
 
         SelectedProfile.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
         foreach (var group in DesktopGroups)
         {
-            foreach (var sibling in group.Windows.Where(
-                         w => string.Equals(w.ProcessName, processName, StringComparison.OrdinalIgnoreCase)))
+            foreach (var sibling in group.Windows.Where(w => ProcessMatches(w.ProcessName, processName)))
             {
                 sibling.ApplyRuleSilently(action);
             }
@@ -654,6 +1213,79 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _profileStore.DeleteProfile(target.Id);
         LoadProfiles();
         SetBanner($"Deleted profile \"{target.Name}\".", "Info");
+    }
+
+    private void StartQuickSplit()
+    {
+        if (SelectedProfile is null || HasActiveSession)
+        {
+            return;
+        }
+
+        var p1 = NormalizeProcessName(Program1ProcessName);
+        var p2 = NormalizeProcessName(Program2ProcessName);
+
+        if (string.IsNullOrWhiteSpace(p1) && string.IsNullOrWhiteSpace(p2))
+        {
+            SetBanner("Enter or pick at least one app in Quick Split before starting.", "Warning");
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(p1) &&
+            !string.IsNullOrWhiteSpace(p2) &&
+            string.Equals(p1, p2, StringComparison.OrdinalIgnoreCase))
+        {
+            SetBanner("Program 1 and Program 2 cannot be the same app. Please choose two different apps.", "Warning");
+            return;
+        }
+
+        // Normalize displayed names without .exe so rules match process names cleanly.
+        Program1ProcessName = p1;
+        Program2ProcessName = p2;
+
+        if (!string.IsNullOrWhiteSpace(p1))
+        {
+            UpsertQuickSplitRules(p1, keepAudible: true, SelectedProgram1PlacementKey, Program1PlacementOptions);
+        }
+
+        if (!string.IsNullOrWhiteSpace(p2))
+        {
+            UpsertQuickSplitRules(p2, keepAudible: KeepProgram2Audible, SelectedProgram2PlacementKey, Program2PlacementOptions);
+        }
+
+        SelectedProfile.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        SyncRulesFromSelectedProfile();
+        StartSession();
+    }
+
+    private void UpsertQuickSplitRules(
+        string processName,
+        bool keepAudible,
+        string selectedPlacementKey,
+        IEnumerable<QuickDisplayOption> placementOptions)
+    {
+        if (SelectedProfile is null)
+        {
+            return;
+        }
+
+        SelectedProfile.AudioRules.RemoveAll(r => ProcessMatches(r.ProcessName, processName));
+        if (keepAudible)
+        {
+            SelectedProfile.AudioRules.Add(new AppAudioRule(processName, AudioRuleAction.KeepAudible, 1.0f));
+        }
+
+        SelectedProfile.WindowRules.RemoveAll(r => ProcessMatches(r.ProcessName, processName));
+        var placement = placementOptions.FirstOrDefault(
+            o => string.Equals(o.Key, selectedPlacementKey, StringComparison.OrdinalIgnoreCase));
+
+        if (placement is not null && placement.Action != WindowRuleAction.LeaveUntouched)
+        {
+            SelectedProfile.WindowRules.Add(new AppWindowRule(
+                processName,
+                placement.Action,
+                placement.MonitorDeviceName));
+        }
     }
 
     private void StartSession()
@@ -738,7 +1370,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             var preview = string.Join(Environment.NewLine, report.Details.Take(12));
             if (report.Details.Count > 12)
             {
-                preview += $"{Environment.NewLine}...and {report.Details.Count - 12} more. See Profiles & Recovery for full details.";
+                preview += $"{Environment.NewLine}...and {report.Details.Count - 12} more. See Profiles, Recovery & Safety for full details.";
             }
 
             MessageBox.Show(
@@ -841,6 +1473,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
             _logger.Info("AudioUI", $"Audio topology changed: {reason}");
             RefreshAudio();
+            RefreshAvailableProcessNames();
+            UpdateQuickSplitLiveStatus();
         });
     }
 
@@ -855,11 +1489,47 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         CreateProfileCommand.RaiseCanExecuteChanged();
         DeleteProfileCommand.RaiseCanExecuteChanged();
         SaveProfileCommand.RaiseCanExecuteChanged();
+        StartQuickSplitCommand.RaiseCanExecuteChanged();
         StartSessionCommand.RaiseCanExecuteChanged();
         EndSessionCommand.RaiseCanExecuteChanged();
         RestorePreviousConfigCommand.RaiseCanExecuteChanged();
         RefreshCommand.RaiseCanExecuteChanged();
         ResetAppDataCommand.RaiseCanExecuteChanged();
+    }
+
+    private static string NormalizeProcessName(string? rawName)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = rawName.Trim();
+        if (trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[..^4].Trim();
+        }
+
+        return trimmed;
+    }
+
+    private static bool ProcessMatches(string? left, string? right)
+    {
+        var a = NormalizeProcessName(left);
+        var b = NormalizeProcessName(right);
+        return !string.IsNullOrWhiteSpace(a)
+               && !string.IsNullOrWhiteSpace(b)
+               && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string GetFriendlyAppLabel(string normalizedProcessName)
+    {
+        if (string.Equals(normalizedProcessName, "vlc", StringComparison.OrdinalIgnoreCase))
+        {
+            return "VLC";
+        }
+
+        return normalizedProcessName;
     }
 
     public void Dispose()

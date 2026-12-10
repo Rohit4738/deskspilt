@@ -48,6 +48,24 @@
             <Setter Property="Padding" Value="12" />
         </Style>
 
+        <!-- Success Callout -->
+        <Style x:Key="SuccessCalloutStyle" TargetType="Border">
+            <Setter Property="Background" Value="#F0FDF4" />
+            <Setter Property="BorderBrush" Value="#86EFAC" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="12" />
+        </Style>
+
+        <!-- Warning Callout -->
+        <Style x:Key="WarningCalloutStyle" TargetType="Border">
+            <Setter Property="Background" Value="#FFFBEB" />
+            <Setter Property="BorderBrush" Value="#FCD34D" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="12" />
+        </Style>
+
         <!-- Base Button -->
         <Style TargetType="Button">
             <Setter Property="Padding" Value="14,7" />

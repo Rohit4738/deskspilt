@@ -108,8 +108,8 @@ public sealed class JsonProfileStore : IProfileStore
     }
 
     /// <summary>
-    /// Seeds two beginner-friendly default profiles ("Focus &amp; Coding" and "Meeting / Call")
-    /// only when no saved profiles exist yet.
+    /// Seeds beginner-friendly default profiles ("Steam Link / Game + VLC Split",
+    /// "Focus &amp; Coding", and "Meeting / Call") only when no saved profiles exist yet.
     /// </summary>
     public void EnsureDefaultProfiles()
     {
@@ -131,6 +131,22 @@ public sealed class JsonProfileStore : IProfileStore
             DateTimeOffset now = DateTimeOffset.UtcNow;
             var defaults = new List<SessionProfile>
             {
+                new()
+                {
+                    Id = "default-steam-link-vlc-split",
+                    Name = "Steam Link / Game + VLC Split",
+                    Description = "Keeps your game audible on the primary screen while isolating or placing VLC on your chosen secondary display.",
+                    AudioRules = new List<AppAudioRule>
+                    {
+                        new("steam", AudioRuleAction.KeepAudible, 1.0f),
+                        new("vlc", AudioRuleAction.LeaveUntouched, 0.25f)
+                    },
+                    WindowRules = new List<AppWindowRule>
+                    {
+                        new("vlc", WindowRuleAction.LeaveUntouched)
+                    },
+                    UpdatedAtUtc = now
+                },
                 new()
                 {
                     Id = "default-focus-coding",
@@ -167,7 +183,7 @@ public sealed class JsonProfileStore : IProfileStore
             };
 
             WriteProfilesAtomically(defaults);
-            _logger.Info("Profiles", "Created 2 default beginner profiles ('Focus & Coding' and 'Meeting / Call').");
+            _logger.Info("Profiles", "Created 3 default beginner profiles ('Steam Link / Game + VLC Split', 'Focus & Coding', and 'Meeting / Call').");
         }
     }
 

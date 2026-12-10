@@ -198,16 +198,45 @@ internal sealed class FakeWindowState
 internal sealed class FakeVirtualDesktopService : IVirtualDesktopService
 {
     private readonly Dictionary<nint, FakeWindowState> _windows = new();
+    private readonly Dictionary<nint, WindowPlacementSnapshot> _placements = new();
 
+    public List<DisplayMonitorInfo> Displays { get; } = new()
+    {
+        new DisplayMonitorInfo(@"\\.\DISPLAY1", 1, "Display 1 (Primary)", true, 0, 0, 1920, 1040),
+        new DisplayMonitorInfo(@"\\.\DISPLAY2", 2, "Display 2", false, 1920, 0, 1920, 1040)
+    };
+
+    public IReadOnlyDictionary<nint, WindowPlacementSnapshot> Placements => _placements;
     public HashSet<nint> FailNextMinimizeForHandles { get; } = new();
+    public HashSet<nint> FailNextMoveForHandles { get; } = new();
+    public HashSet<nint> FailNextRestorePlacementForHandles { get; } = new();
+    public bool FailNextMoveWithSupportedLimitation { get; set; }
     public Action<string>? OnMutationAttempt { get; set; }
 
-    public void AddWindow(FakeWindowState window)
+    public void AddWindow(FakeWindowState window, WindowPlacementSnapshot? initialPlacement = null)
     {
         _windows[window.Handle] = window;
+        _placements[window.Handle] = initialPlacement ?? new WindowPlacementSnapshot(
+            Left: 100,
+            Top: 100,
+            Width: 1280,
+            Height: 720,
+            WasMaximized: false,
+            WasMinimized: window.IsMinimized);
     }
 
     public FakeWindowState GetWindow(nint handle) => _windows[handle];
+
+    public WindowPlacementSnapshot GetPlacement(nint handle) => _placements[handle];
+
+    public void SetWindowPlacement(nint handle, WindowPlacementSnapshot placement)
+    {
+        _placements[handle] = placement;
+        if (_windows.TryGetValue(handle, out FakeWindowState? window))
+        {
+            window.IsMinimized = placement.WasMinimized;
+        }
+    }
 
     public void CloseWindow(nint handle)
     {
@@ -262,6 +291,11 @@ internal sealed class FakeVirtualDesktopService : IVirtualDesktopService
         }
 
         window.IsMinimized = minimize;
+        if (_placements.TryGetValue(windowHandle, out WindowPlacementSnapshot? current))
+        {
+            _placements[windowHandle] = current with { WasMinimized = minimize };
+        }
+
         return new OperationResult(true, "Window state updated.");
     }
 
@@ -271,6 +305,87 @@ internal sealed class FakeVirtualDesktopService : IVirtualDesktopService
             false,
             "Windows IVirtualDesktopManager only allows moving windows owned by the calling process.",
             IsSupportedLimitation: true);
+    }
+
+    public IReadOnlyList<DisplayMonitorInfo> GetDisplays()
+    {
+        return Displays.ToList();
+    }
+
+    public WindowPlacementSnapshot? TryGetWindowPlacement(nint windowHandle)
+    {
+        if (_windows.TryGetValue(windowHandle, out FakeWindowState? window) &&
+            window.IsAvailable &&
+            _placements.TryGetValue(windowHandle, out WindowPlacementSnapshot? placement))
+        {
+            return placement;
+        }
+
+        return null;
+    }
+
+    public OperationResult MoveWindowToDisplay(nint windowHandle, string monitorDeviceName)
+    {
+        OnMutationAttempt?.Invoke($"move:{windowHandle}->{monitorDeviceName}");
+
+        if (FailNextMoveForHandles.Remove(windowHandle))
+        {
+            bool isSupportedLimitation = FailNextMoveWithSupportedLimitation;
+            FailNextMoveWithSupportedLimitation = false;
+            return new OperationResult(
+                false,
+                $"Simulated display move failure for handle {windowHandle}.",
+                IsSupportedLimitation: isSupportedLimitation);
+        }
+
+        if (!_windows.TryGetValue(windowHandle, out FakeWindowState? window) || !window.IsAvailable)
+        {
+            return new OperationResult(false, $"Window {windowHandle} is no longer available.");
+        }
+
+        DisplayMonitorInfo? targetDisplay = Displays.FirstOrDefault(d =>
+            string.Equals(d.DeviceName, monitorDeviceName, StringComparison.OrdinalIgnoreCase));
+        if (targetDisplay is null)
+        {
+            return new OperationResult(false, $"Display '{monitorDeviceName}' is not connected.");
+        }
+
+        WindowPlacementSnapshot current = _placements.TryGetValue(windowHandle, out WindowPlacementSnapshot? existing)
+            ? existing
+            : new WindowPlacementSnapshot(100, 100, 1280, 720, false, window.IsMinimized);
+
+        int width = Math.Clamp(current.Width, 200, Math.Max(200, targetDisplay.WorkAreaWidth));
+        int height = Math.Clamp(current.Height, 200, Math.Max(200, targetDisplay.WorkAreaHeight));
+
+        _placements[windowHandle] = new WindowPlacementSnapshot(
+            Left: targetDisplay.WorkAreaLeft,
+            Top: targetDisplay.WorkAreaTop,
+            Width: width,
+            Height: height,
+            WasMaximized: current.WasMaximized,
+            WasMinimized: false);
+        window.IsMinimized = false;
+
+        return new OperationResult(true, $"Moved window {windowHandle} to {targetDisplay.DeviceName}.");
+    }
+
+    public OperationResult RestoreWindowPlacement(nint windowHandle, WindowPlacementSnapshot snapshot)
+    {
+        OnMutationAttempt?.Invoke($"restorePlacement:{windowHandle}");
+
+        if (FailNextRestorePlacementForHandles.Remove(windowHandle))
+        {
+            return new OperationResult(false, $"Simulated placement restore failure for handle {windowHandle}.");
+        }
+
+        if (!_windows.TryGetValue(windowHandle, out FakeWindowState? window) || !window.IsAvailable)
+        {
+            return new OperationResult(false, $"Window {windowHandle} is no longer available.");
+        }
+
+        _placements[windowHandle] = snapshot;
+        window.IsMinimized = snapshot.WasMinimized;
+        return new OperationResult(true, "Window placement restored.");
     }
 }
 

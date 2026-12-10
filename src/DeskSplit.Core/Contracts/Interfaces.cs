@@ -67,6 +67,26 @@ public interface IVirtualDesktopService
     /// Returns an explicit limitation result for third-party windows restricted by Windows.
     /// </summary>
     OperationResult TryMoveOwnWindowToDesktop(nint windowHandle, Guid targetDesktopId);
+
+    /// <summary>
+    /// Lists connected Windows monitors/displays using documented EnumDisplayMonitors / GetMonitorInfo APIs.
+    /// </summary>
+    IReadOnlyList<DisplayMonitorInfo> GetDisplays();
+
+    /// <summary>
+    /// Reads the current reversible bounds and state of a window, or null if invalid.
+    /// </summary>
+    WindowPlacementSnapshot? TryGetWindowPlacement(nint windowHandle);
+
+    /// <summary>
+    /// Safely moves a window onto the specified monitor's work area without terminating processes or installing drivers.
+    /// </summary>
+    OperationResult MoveWindowToDisplay(nint windowHandle, string monitorDeviceName);
+
+    /// <summary>
+    /// Restores a window back to its previously recorded bounds and state.
+    /// </summary>
+    OperationResult RestoreWindowPlacement(nint windowHandle, WindowPlacementSnapshot snapshot);
 }
 
 /// <summary>

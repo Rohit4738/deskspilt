@@ -50,8 +50,33 @@ public enum WindowRuleAction
 {
     LeaveUntouched = 0,
     MinimizeDuringSession = 1,
-    RestoreVisible = 2
+    RestoreVisible = 2,
+    MoveToMonitor = 3
 }
+
+/// <summary>
+/// Represents an active Windows monitor/display discovered via documented Win32 APIs.
+/// </summary>
+public sealed record DisplayMonitorInfo(
+    string DeviceName,
+    int Index,
+    string FriendlyLabel,
+    bool IsPrimary,
+    int WorkAreaLeft,
+    int WorkAreaTop,
+    int WorkAreaWidth,
+    int WorkAreaHeight);
+
+/// <summary>
+/// Captures a window's reversible bounds and state before DeskSplit moves it across monitors.
+/// </summary>
+public sealed record WindowPlacementSnapshot(
+    int Left,
+    int Top,
+    int Width,
+    int Height,
+    bool WasMaximized,
+    bool WasMinimized);
 
 /// <summary>
 /// Represents a visible top-level application window and its Virtual Desktop association.
@@ -79,7 +104,8 @@ public sealed record VirtualDesktopGroup(
 /// </summary>
 public sealed record AppWindowRule(
     string ProcessName,
-    WindowRuleAction Action);
+    WindowRuleAction Action,
+    string? TargetMonitorDeviceName = null);
 
 /// <summary>
 /// User-created or preset DeskSplit workspace profile.
@@ -101,7 +127,8 @@ public enum TrackedChangeKind
 {
     AppAudioMute = 0,
     AppAudioVolume = 1,
-    WindowMinimizeState = 2
+    WindowMinimizeState = 2,
+    WindowPlacement = 3
 }
 
 /// <summary>
