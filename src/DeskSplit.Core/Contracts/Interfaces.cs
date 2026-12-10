@@ -87,6 +87,12 @@ public interface IVirtualDesktopService
     /// Restores a window back to its previously recorded bounds and state.
     /// </summary>
     OperationResult RestoreWindowPlacement(nint windowHandle, WindowPlacementSnapshot snapshot);
+
+    /// <summary>
+    /// Applies or removes documented Windows capture exclusion (WDA_EXCLUDEFROMCAPTURE) on a window
+    /// owned by DeskSplit itself. Refuses third-party windows without DLL injection.
+    /// </summary>
+    OperationResult SetOwnWindowExcludeFromCapture(nint windowHandle, bool exclude);
 }
 
 /// <summary>

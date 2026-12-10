@@ -199,6 +199,7 @@ internal sealed class FakeVirtualDesktopService : IVirtualDesktopService
 {
     private readonly Dictionary<nint, FakeWindowState> _windows = new();
     private readonly Dictionary<nint, WindowPlacementSnapshot> _placements = new();
+    private readonly Dictionary<nint, bool> _captureExclusions = new();
 
     public List<DisplayMonitorInfo> Displays { get; } = new()
     {
@@ -210,6 +211,7 @@ internal sealed class FakeVirtualDesktopService : IVirtualDesktopService
     public HashSet<nint> FailNextMinimizeForHandles { get; } = new();
     public HashSet<nint> FailNextMoveForHandles { get; } = new();
     public HashSet<nint> FailNextRestorePlacementForHandles { get; } = new();
+    public HashSet<nint> FailNextExcludeFromCaptureForHandles { get; } = new();
     public bool FailNextMoveWithSupportedLimitation { get; set; }
     public Action<string>? OnMutationAttempt { get; set; }
 
@@ -223,11 +225,15 @@ internal sealed class FakeVirtualDesktopService : IVirtualDesktopService
             Height: 720,
             WasMaximized: false,
             WasMinimized: window.IsMinimized);
+        _captureExclusions[window.Handle] = false;
     }
 
     public FakeWindowState GetWindow(nint handle) => _windows[handle];
 
     public WindowPlacementSnapshot GetPlacement(nint handle) => _placements[handle];
+
+    public bool IsExcludedFromCapture(nint handle) =>
+        _captureExclusions.TryGetValue(handle, out bool excluded) && excluded;
 
     public void SetWindowPlacement(nint handle, WindowPlacementSnapshot placement)
     {
@@ -386,6 +392,31 @@ internal sealed class FakeVirtualDesktopService : IVirtualDesktopService
         _placements[windowHandle] = snapshot;
         window.IsMinimized = snapshot.WasMinimized;
         return new OperationResult(true, "Window placement restored.");
+    }
+
+    public OperationResult SetOwnWindowExcludeFromCapture(nint windowHandle, bool exclude)
+    {
+        OnMutationAttempt?.Invoke($"excludeFromCapture:{windowHandle}={exclude}");
+
+        if (FailNextExcludeFromCaptureForHandles.Remove(windowHandle))
+        {
+            return new OperationResult(
+                false,
+                $"Simulated capture exclusion failure for handle {windowHandle}.",
+                IsSupportedLimitation: true);
+        }
+
+        if (windowHandle == 0 || !_windows.TryGetValue(windowHandle, out FakeWindowState? window) || !window.IsAvailable)
+        {
+            return new OperationResult(false, $"Window {windowHandle} is no longer available.");
+        }
+
+        _captureExclusions[windowHandle] = exclude;
+        return new OperationResult(
+            true,
+            exclude
+                ? "Window is now hidden from Windows screen capture (WDA_EXCLUDEFROMCAPTURE)."
+                : "Window screen capture visibility restored.");
     }
 }
 

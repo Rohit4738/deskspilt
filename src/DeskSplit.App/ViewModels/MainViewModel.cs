@@ -263,6 +263,11 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private string _program2OpenMixerButtonText = "Open Windows Sound Mixer (Send VLC → Headphones)";
     private string _program2WindowStatusText = "No window detected yet";
 
+    private PrivatePlayerWindow? _privatePlayerWindow;
+    private string _privatePlayerAudioHintState = "None";
+    private string _privatePlayerAudioHintTitle = string.Empty;
+    private string _privatePlayerAudioHintDetail = string.Empty;
+
     private bool _disposed;
 
     public MainViewModel(
@@ -324,6 +329,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         RefreshCommand = new RelayCommand(RefreshAll);
 
         OpenWindowsAppVolumeCommand = new RelayCommand(OpenWindowsAppVolumeSettings);
+        OpenPrivatePlayerCommand = new RelayCommand(OpenPrivatePlayer);
         OpenDataFolderCommand = new RelayCommand(OpenDataFolder);
         ResetAppDataCommand = new RelayCommand(ResetAppData, () => !HasActiveSession);
 
@@ -360,6 +366,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public RelayCommand RestorePreviousConfigCommand { get; }
     public RelayCommand RefreshCommand { get; }
     public RelayCommand OpenWindowsAppVolumeCommand { get; }
+    public RelayCommand OpenPrivatePlayerCommand { get; }
     public RelayCommand OpenDataFolderCommand { get; }
     public RelayCommand ResetAppDataCommand { get; }
 
@@ -524,6 +531,39 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     {
         get => _program2WindowStatusText;
         private set => SetProperty(ref _program2WindowStatusText, value);
+    }
+
+    public bool IsPrivatePlayerOpen => _privatePlayerWindow is not null;
+
+    /// <summary>
+    /// Live audio routing hint state for DeskSplit's Capture-Hidden Private Player:
+    /// "None", "Waiting", "Matched", or "Mismatch".
+    /// </summary>
+    public string PrivatePlayerAudioHintState
+    {
+        get => _privatePlayerAudioHintState;
+        private set
+        {
+            if (SetProperty(ref _privatePlayerAudioHintState, value))
+            {
+                OnPropertyChanged(nameof(ShowPrivatePlayerAudioHint));
+            }
+        }
+    }
+
+    public bool ShowPrivatePlayerAudioHint =>
+        !string.Equals(_privatePlayerAudioHintState, "None", StringComparison.Ordinal);
+
+    public string PrivatePlayerAudioHintTitle
+    {
+        get => _privatePlayerAudioHintTitle;
+        private set => SetProperty(ref _privatePlayerAudioHintTitle, value);
+    }
+
+    public string PrivatePlayerAudioHintDetail
+    {
+        get => _privatePlayerAudioHintDetail;
+        private set => SetProperty(ref _privatePlayerAudioHintDetail, value);
     }
 
     public string StatusBannerText
@@ -980,6 +1020,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             Program2AudioStatusTitle = "Choose a companion app (such as vlc)";
             Program2AudioStatusDetail = "Once selected, play audio in the app and click Refresh to verify it goes only to your Headphones.";
             Program2WindowStatusText = "No app selected";
+            UpdatePrivatePlayerAudioHint(p2, targetDeviceName, !string.IsNullOrWhiteSpace(SelectedHeadphonesDeviceId));
             return;
         }
 
@@ -994,15 +1035,17 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             .Where(s => !s.IsSystemSoundSession && ProcessMatches(s.ProcessName, p2))
             .ToList();
 
+        bool hasSelectedDevice = !string.IsNullOrWhiteSpace(SelectedHeadphonesDeviceId);
+
         if (audioMatches.Count == 0)
         {
             Program2AudioRoutingState = "NoSession";
             Program2AudioStatusTitle = $"No active audio session detected for {appLabel}";
             Program2AudioStatusDetail = $"Start playing a video in {appLabel} and click Refresh to verify it outputs to your Headphones.";
+            UpdatePrivatePlayerAudioHint(p2, targetDeviceName, hasSelectedDevice);
             return;
         }
 
-        bool hasSelectedDevice = !string.IsNullOrWhiteSpace(SelectedHeadphonesDeviceId);
         bool allOnSelectedHeadphones = hasSelectedDevice && audioMatches.All(
             s => string.Equals(s.DeviceId, SelectedHeadphonesDeviceId, StringComparison.OrdinalIgnoreCase));
 
@@ -1019,6 +1062,57 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
             Program2AudioStatusTitle = $"⚠ {appLabel} is playing on {actualDevices} (not {targetDeviceName})";
             Program2AudioStatusDetail = $"In Windows Settings, set {appLabel}'s Output to \"{targetDeviceName}\" so Steam Link on your phone doesn't hear it.";
         }
+
+        UpdatePrivatePlayerAudioHint(p2, targetDeviceName, hasSelectedDevice);
+    }
+
+    private void UpdatePrivatePlayerAudioHint(string normalizedProgram2, string targetDeviceName, bool hasSelectedDevice)
+    {
+        if (ProcessMatches(normalizedProgram2, "DeskSplit"))
+        {
+            PrivatePlayerAudioHintState = "None";
+            PrivatePlayerAudioHintTitle = string.Empty;
+            PrivatePlayerAudioHintDetail = string.Empty;
+            return;
+        }
+
+        var deskSplitAudioMatches = AppAudioSessions
+            .Where(s => !s.IsSystemSoundSession && ProcessMatches(s.ProcessName, "DeskSplit"))
+            .ToList();
+
+        if (deskSplitAudioMatches.Count > 0)
+        {
+            bool allOnHeadphones = hasSelectedDevice && deskSplitAudioMatches.All(
+                s => string.Equals(s.DeviceId, SelectedHeadphonesDeviceId, StringComparison.OrdinalIgnoreCase));
+
+            if (allOnHeadphones)
+            {
+                PrivatePlayerAudioHintState = "Matched";
+                PrivatePlayerAudioHintTitle = $"✓ Private Player (DeskSplit) audio is going ONLY to {targetDeviceName}";
+                PrivatePlayerAudioHintDetail = "Safe for phone streaming: Steam Link only captures your game/default stream, not your Headphones.";
+            }
+            else
+            {
+                var actualDevices = string.Join(", ", deskSplitAudioMatches.Select(s => s.DeviceFriendlyName).Distinct());
+                PrivatePlayerAudioHintState = "Mismatch";
+                PrivatePlayerAudioHintTitle = $"⚠ Private Player (DeskSplit) is playing on {actualDevices} (not {targetDeviceName})";
+                PrivatePlayerAudioHintDetail = $"Click \"Open Windows Sound Mixer\" and set DeskSplit's Output to \"{targetDeviceName}\" so Steam Link on your phone doesn't hear it.";
+            }
+
+            return;
+        }
+
+        if (IsPrivatePlayerOpen)
+        {
+            PrivatePlayerAudioHintState = "Waiting";
+            PrivatePlayerAudioHintTitle = "Private Player is open — waiting for video audio";
+            PrivatePlayerAudioHintDetail = $"Start playing a video in the Private Player, then click Refresh to verify DeskSplit outputs to {targetDeviceName}.";
+            return;
+        }
+
+        PrivatePlayerAudioHintState = "None";
+        PrivatePlayerAudioHintTitle = string.Empty;
+        PrivatePlayerAudioHintDetail = string.Empty;
     }
 
     private void RefreshDiagnostics()
@@ -1398,6 +1492,66 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private void OpenPrivatePlayer()
+    {
+        if (_privatePlayerWindow is not null)
+        {
+            if (_privatePlayerWindow.WindowState == WindowState.Minimized)
+            {
+                _privatePlayerWindow.WindowState = WindowState.Normal;
+            }
+
+            _privatePlayerWindow.Show();
+            _privatePlayerWindow.Activate();
+            return;
+        }
+
+        var playerWindow = new PrivatePlayerWindow(_virtualDesktopService, _logger);
+        playerWindow.Closed += OnPrivatePlayerWindowClosed;
+        _privatePlayerWindow = playerWindow;
+        OnPropertyChanged(nameof(IsPrivatePlayerOpen));
+        UpdateQuickSplitLiveStatus();
+
+        playerWindow.Show();
+        _logger.Info("UI", "Opened Capture-Hidden Private Player window.");
+    }
+
+    private void OnPrivatePlayerWindowClosed(object? sender, EventArgs e)
+    {
+        if (_privatePlayerWindow is not null)
+        {
+            _privatePlayerWindow.Closed -= OnPrivatePlayerWindowClosed;
+            _privatePlayerWindow = null;
+            OnPropertyChanged(nameof(IsPrivatePlayerOpen));
+            UpdateQuickSplitLiveStatus();
+        }
+    }
+
+    public void ClosePrivatePlayerWindow()
+    {
+        var window = _privatePlayerWindow;
+        if (window is null)
+        {
+            return;
+        }
+
+        _privatePlayerWindow = null;
+        window.Closed -= OnPrivatePlayerWindowClosed;
+        OnPropertyChanged(nameof(IsPrivatePlayerOpen));
+
+        try
+        {
+            if (!window.Dispatcher.HasShutdownStarted && window.Dispatcher.CheckAccess())
+            {
+                window.Close();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning("UI", $"Could not close Private Player window cleanly: {ex.Message}");
+        }
+    }
+
     private void OpenDataFolder()
     {
         try
@@ -1541,5 +1695,6 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
         _disposed = true;
         _audioService.AudioTopologyChanged -= OnAudioTopologyChanged;
+        ClosePrivatePlayerWindow();
     }
 }

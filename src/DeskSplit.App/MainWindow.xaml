@@ -483,14 +483,129 @@
                                                FontSize="11.5"
                                                Margin="0,4,0,0" />
 
-                                    <!-- Single-Monitor Friendly Honest Notice -->
-                                    <Border Style="{StaticResource WarningCalloutStyle}"
+                                    <!-- Capture-Hidden Private Player & Single-Screen Notice Box -->
+                                    <Border CornerRadius="6" BorderThickness="1" Padding="12" Margin="0,12,0,0">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="#EFF6FF" />
+                                                <Setter Property="BorderBrush" Value="#BFDBFE" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSingleDisplay}" Value="True">
+                                                        <Setter Property="Background" Value="#FFFBEB" />
+                                                        <Setter Property="BorderBrush" Value="#FCD34D" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+
+                                        <StackPanel>
+                                            <TextBlock FontWeight="Bold" FontSize="12.5" TextWrapping="Wrap">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Text" Value="Optional: Use DeskSplit's Capture-Hidden Private Player" />
+                                                        <Setter Property="Foreground" Value="#1E3A8A" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSingleDisplay}" Value="True">
+                                                                <Setter Property="Text" Value="1 screen detected — Use DeskSplit's Capture-Hidden Private Player" />
+                                                                <Setter Property="Foreground" Value="#92400E" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+
+                                            <TextBlock TextWrapping="Wrap"
+                                                       FontSize="12"
+                                                       Margin="0,4,0,0"
+                                                       Text="On a single screen, Windows won't let DeskSplit hide VLC.exe from Steam Link without unsafe hacks. Use DeskSplit's Capture-Hidden Private Player instead — it plays video on your laptop screen while staying invisible to Windows screen capture (set your game to Borderless Windowed for best performance).">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="#1E40AF" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSingleDisplay}" Value="True">
+                                                                <Setter Property="Foreground" Value="#78350F" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+
+                                            <Button Content="Open Capture-Hidden Private Player"
+                                                    Style="{StaticResource PrimaryButtonStyle}"
+                                                    Command="{Binding OpenPrivatePlayerCommand}"
+                                                    HorizontalAlignment="Left"
+                                                    Padding="14,8"
+                                                    Margin="0,10,0,0"
+                                                    ToolTip="Opens DeskSplit's lightweight hardware-accelerated video player hidden from screen capture" />
+
+                                            <TextBlock Text="Prefer VLC instead? Plug in a 2nd monitor or HDMI dummy plug — DeskSplit will automatically place VLC on Screen 2."
+                                                       Visibility="{Binding IsSingleDisplay, Converter={StaticResource BoolToVis}}"
+                                                       TextWrapping="Wrap"
+                                                       FontSize="11.5"
+                                                       Margin="0,8,0,0"
+                                                       Foreground="#92400E" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Live Audio Hint for DeskSplit Private Player (shown when open or DeskSplit has audio) -->
+                                    <Border CornerRadius="6"
+                                            BorderThickness="1"
+                                            Padding="12,10"
                                             Margin="0,10,0,0"
-                                            Visibility="{Binding IsSingleDisplay, Converter={StaticResource BoolToVis}}">
-                                        <TextBlock TextWrapping="Wrap"
-                                                   FontSize="12"
-                                                   Foreground="#92400E"
-                                                   Text="1 screen detected: Steam Link mirrors your main screen, so opening VLC on top of the game will show on your phone. For true screen separation without risky virtual display drivers, plug in a 2nd monitor or HDMI dummy plug — DeskSplit will automatically place VLC on Screen 2!" />
+                                            Visibility="{Binding ShowPrivatePlayerAudioHint, Converter={StaticResource BoolToVis}}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="#EFF6FF" />
+                                                <Setter Property="BorderBrush" Value="#BFDBFE" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding PrivatePlayerAudioHintState}" Value="Matched">
+                                                        <Setter Property="Background" Value="#F0FDF4" />
+                                                        <Setter Property="BorderBrush" Value="#86EFAC" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding PrivatePlayerAudioHintState}" Value="Mismatch">
+                                                        <Setter Property="Background" Value="#FFFBEB" />
+                                                        <Setter Property="BorderBrush" Value="#FCD34D" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding PrivatePlayerAudioHintTitle}"
+                                                       FontWeight="Bold"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource PrimaryTextBrush}" />
+                                            <TextBlock Text="{Binding PrivatePlayerAudioHintDetail}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,4,0,0"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource SecondaryTextBrush}" />
+
+                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                <StackPanel.Style>
+                                                    <Style TargetType="StackPanel">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding PrivatePlayerAudioHintState}" Value="Mismatch">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </StackPanel.Style>
+
+                                                <Button Content="Open Windows Sound Mixer (DeskSplit → Headphones)"
+                                                        Style="{StaticResource RestoreButtonStyle}"
+                                                        Command="{Binding OpenWindowsAppVolumeCommand}"
+                                                        Padding="10,6"
+                                                        FontSize="12"
+                                                        Margin="0,0,8,0"
+                                                        ToolTip="Safely opens Windows Settings -> System -> Sound -> Volume mixer (ms-settings:apps-volume)" />
+                                                <Button Content="Refresh Status"
+                                                        Command="{Binding RefreshCommand}"
+                                                        Padding="10,6"
+                                                        FontSize="12" />
+                                            </StackPanel>
+                                        </StackPanel>
                                     </Border>
                                 </StackPanel>
                             </Border>

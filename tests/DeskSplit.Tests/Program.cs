@@ -1,4 +1,5 @@
 using DeskSplit.Core.Contracts;
+using DeskSplit.Core.Desktops;
 using DeskSplit.Core.Logging;
 using DeskSplit.Core.Recovery;
 using DeskSplit.Core.Storage;
@@ -24,7 +25,8 @@ internal static class Program
             ("DeskSplitPaths.ResetAllDeskSplitData cleans isolated temp folder and protects system folders", Test_DeskSplitPaths_ResetAllData),
             ("MoveToMonitor records original WindowPlacementSnapshot and restores exact bounds on EndSessionAndRestore", Test_MoveToMonitor_RecordsAndRestoresOriginalPlacement),
             ("MoveToMonitor preserves user-moved/resized window on EndSessionAndRestore", Test_MoveToMonitor_PreservesUserMovedWindow),
-            ("MoveToMonitor failure rolls back prior audio rule cleanly on StartSession", Test_MoveToMonitor_FailureRollsBackPriorAudioChanges)
+            ("MoveToMonitor failure rolls back prior audio rule cleanly on StartSession", Test_MoveToMonitor_FailureRollsBackPriorAudioChanges),
+            ("SetOwnWindowExcludeFromCapture enforces ownership guard and FakeVirtualDesktopService tracks toggle", Test_SetOwnWindowExcludeFromCapture_SafetyGuardAndFakeToggle)
         };
 
         int passed = 0;
@@ -825,6 +827,79 @@ internal static class Program
 
         TestAssert.False(audio.GetState("sess-game").IsMuted, "Prior audio mute must be cleanly rolled back to unmuted.");
         TestAssert.Equal(originalPlacement, desktop.TryGetWindowPlacement(8001), "Failed window should stay at original placement.");
+    }
+
+    private static void Test_SetOwnWindowExcludeFromCapture_SafetyGuardAndFakeToggle()
+    {
+        var realDesktopService = new SafeVirtualDesktopService(new MemoryLogger());
+
+        // Passing 0 handle must fail cleanly without crashing or throwing.
+        OperationResult zeroEnable = realDesktopService.SetOwnWindowExcludeFromCapture(0, true);
+        TestAssert.False(zeroEnable.Success, "SetOwnWindowExcludeFromCapture(0, true) must fail cleanly.");
+        TestAssert.True(!string.IsNullOrWhiteSpace(zeroEnable.Message), "Zero handle failure should include a clear message.");
+
+        OperationResult zeroDisable = realDesktopService.SetOwnWindowExcludeFromCapture(0, false);
+        TestAssert.False(zeroDisable.Success, "SetOwnWindowExcludeFromCapture(0, false) must fail cleanly.");
+
+        // If any third-party window exists in the current desktop session, verify the ownership safety guard.
+        WindowInfo? thirdPartyWindow = realDesktopService
+            .GetWindowsGroupedByDesktop()
+            .SelectMany(group => group.Windows)
+            .FirstOrDefault(window => window.Handle != 0 && window.ProcessId != Environment.ProcessId);
+
+        if (thirdPartyWindow is not null)
+        {
+            OperationResult thirdPartyExclude = realDesktopService.SetOwnWindowExcludeFromCapture(thirdPartyWindow.Handle, true);
+            TestAssert.False(thirdPartyExclude.Success, "SetOwnWindowExcludeFromCapture must refuse third-party windows.");
+            TestAssert.True(
+                thirdPartyExclude.IsSupportedLimitation,
+                "Refusing third-party capture exclusion must be flagged as a supported Windows limitation.");
+
+            OperationResult thirdPartyMove = realDesktopService.TryMoveOwnWindowToDesktop(thirdPartyWindow.Handle, Guid.NewGuid());
+            TestAssert.False(thirdPartyMove.Success, "TryMoveOwnWindowToDesktop must refuse third-party windows.");
+            TestAssert.True(
+                thirdPartyMove.IsSupportedLimitation,
+                "Refusing third-party Virtual Desktop move must be flagged as a supported Windows limitation.");
+        }
+
+        // Verify FakeVirtualDesktopService tracks exclusion state per handle.
+        var fakeDesktop = new FakeVirtualDesktopService();
+        const nint playerHandle = 9001;
+        const nint otherHandle = 9002;
+
+        fakeDesktop.AddWindow(new FakeWindowState
+        {
+            Handle = playerHandle,
+            ProcessId = Environment.ProcessId,
+            ProcessName = "DeskSplit.App",
+            Title = "DeskSplit Private Player"
+        });
+        fakeDesktop.AddWindow(new FakeWindowState
+        {
+            Handle = otherHandle,
+            ProcessId = Environment.ProcessId,
+            ProcessName = "DeskSplit.App",
+            Title = "DeskSplit Main Window"
+        });
+
+        TestAssert.False(fakeDesktop.IsExcludedFromCapture(playerHandle), "Window should start visible to capture.");
+        TestAssert.False(fakeDesktop.IsExcludedFromCapture(otherHandle), "Second window should start visible to capture.");
+
+        OperationResult enableResult = fakeDesktop.SetOwnWindowExcludeFromCapture(playerHandle, true);
+        TestAssert.True(enableResult.Success, $"Enabling capture exclusion should succeed: {enableResult.Message}");
+        TestAssert.True(fakeDesktop.IsExcludedFromCapture(playerHandle), "Player handle should now be excluded from capture.");
+        TestAssert.False(fakeDesktop.IsExcludedFromCapture(otherHandle), "Other window handle exclusion state must remain independent.");
+
+        OperationResult disableResult = fakeDesktop.SetOwnWindowExcludeFromCapture(playerHandle, false);
+        TestAssert.True(disableResult.Success, $"Disabling capture exclusion should succeed: {disableResult.Message}");
+        TestAssert.False(fakeDesktop.IsExcludedFromCapture(playerHandle), "Player handle should be visible to capture again.");
+
+        OperationResult fakeZeroResult = fakeDesktop.SetOwnWindowExcludeFromCapture(0, true);
+        TestAssert.False(fakeZeroResult.Success, "FakeVirtualDesktopService should reject 0 handle cleanly.");
+
+        fakeDesktop.CloseWindow(playerHandle);
+        OperationResult closedResult = fakeDesktop.SetOwnWindowExcludeFromCapture(playerHandle, true);
+        TestAssert.False(closedResult.Success, "FakeVirtualDesktopService should reject closed window handle.");
     }
 
     private static string CreateIsolatedTempDir()

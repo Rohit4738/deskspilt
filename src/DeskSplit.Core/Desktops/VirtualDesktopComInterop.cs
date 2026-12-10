@@ -49,6 +49,9 @@ internal static class VirtualDesktopComInterop
     public const uint SwpNoZOrder = 0x0004;
     public const uint SwpNoActivate = 0x0010;
 
+    public const uint WdaNone = 0x00000000;
+    public const uint WdaExcludeFromCapture = 0x00000011;
+
     public const int S_OK = 0;
     public const int ErrorAccessDenied = 5;
 
@@ -156,6 +159,10 @@ internal static class VirtualDesktopComInterop
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ShowWindowAsync(nint hWnd, int nCmdShow);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetWindowDisplayAffinity(nint hWnd, uint dwAffinity);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern nint GetWindowLongPtr64(nint hWnd, int nIndex);

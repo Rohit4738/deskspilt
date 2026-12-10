@@ -462,6 +462,50 @@ public sealed class SafeVirtualDesktopService : IVirtualDesktopService
         return new OperationResult(true, "Window placement restored.");
     }
 
+    /// <inheritdoc />
+    public OperationResult SetOwnWindowExcludeFromCapture(nint windowHandle, bool exclude)
+    {
+        if (windowHandle == 0 || !VirtualDesktopComInterop.IsWindow(windowHandle))
+        {
+            return new OperationResult(false, "The target window is not open.");
+        }
+
+        uint threadId = VirtualDesktopComInterop.GetWindowThreadProcessId(windowHandle, out uint rawPid);
+        int ownerPid = unchecked((int)rawPid);
+        if (threadId == 0 || ownerPid != Environment.ProcessId)
+        {
+            return new OperationResult(
+                false,
+                "Windows restricts SetWindowDisplayAffinity to windows owned by DeskSplit itself. Third-party apps like VLC cannot be hidden from capture without unsafe DLL injection.",
+                IsSupportedLimitation: true);
+        }
+
+        uint affinity = exclude
+            ? VirtualDesktopComInterop.WdaExcludeFromCapture
+            : VirtualDesktopComInterop.WdaNone;
+
+        Marshal.SetLastPInvokeError(0);
+        bool applied = VirtualDesktopComInterop.SetWindowDisplayAffinity(windowHandle, affinity);
+        if (applied)
+        {
+            return new OperationResult(
+                true,
+                exclude
+                    ? "Window is now hidden from Windows screen capture (WDA_EXCLUDEFROMCAPTURE)."
+                    : "Window screen capture visibility restored.");
+        }
+
+        int lastError = Marshal.GetLastWin32Error();
+        _logger.Warning(
+            LogCategory,
+            $"SetWindowDisplayAffinity(0x{windowHandle:X}, 0x{affinity:X8}) failed with Win32 error {lastError}.");
+
+        return new OperationResult(
+            false,
+            $"Windows could not apply capture exclusion (Win32 error {lastError}). Requires Windows 10 version 2004+ or Windows 11.",
+            IsSupportedLimitation: true);
+    }
+
     private static (int Width, int Height) ReadWindowDimensions(
         nint windowHandle,
         bool hasPlacement,

@@ -77,6 +77,7 @@ public partial class MainWindow : Window
             }
         }
 
+        _viewModel.ClosePrivatePlayerWindow();
         base.OnClosing(e);
     }
 }
